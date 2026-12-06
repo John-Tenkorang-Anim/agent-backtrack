@@ -26,15 +26,15 @@ def install(conn: psycopg.Connection[Any], reader_dsn: str | None = None) -> lis
     notices: list[str] = []
 
     def on_notice(diag: psycopg.errors.Diagnostic) -> None:
-        if diag.severity in ("WARNING", "NOTICE") and diag.message_primary:
-            if "already exists" not in diag.message_primary:
-                notices.append(diag.message_primary)
+        msg = diag.message_primary
+        if diag.severity in ("WARNING", "NOTICE") and msg and "already exists" not in msg:
+            notices.append(msg)
 
     conn.add_notice_handler(on_notice)
     try:
         for path in sql_files():
             with conn.transaction():
-                conn.execute(path.read_text())  # type: ignore[arg-type]  # trusted, static file
+                conn.execute(path.read_text())  # trusted, static file
         _set_reader_password(conn, reader_dsn or get_settings().reader_database_url)
     finally:
         conn.remove_notice_handler(on_notice)

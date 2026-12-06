@@ -51,21 +51,92 @@ create table order_items (
 );
 """
 
-FIRST = ["Ava", "Ben", "Cleo", "Dev", "Ema", "Femi", "Gus", "Hana", "Ivan", "Jia", "Kofi",
-         "Lena", "Mo", "Nia", "Omar", "Pia", "Quin", "Rosa", "Sam", "Tari", "Uma", "Vic",
-         "Wen", "Xavi", "Yara", "Zed"]
-SYL1 = ["Ab", "Bar", "Cal", "Dor", "El", "Fen", "Gar", "Hol", "Ir", "Jen", "Kel", "Lor",
-        "Mar", "Nor", "Os", "Pel", "Quar", "Ros", "Sal", "Tor"]
+FIRST = [
+    "Ava",
+    "Ben",
+    "Cleo",
+    "Dev",
+    "Ema",
+    "Femi",
+    "Gus",
+    "Hana",
+    "Ivan",
+    "Jia",
+    "Kofi",
+    "Lena",
+    "Mo",
+    "Nia",
+    "Omar",
+    "Pia",
+    "Quin",
+    "Rosa",
+    "Sam",
+    "Tari",
+    "Uma",
+    "Vic",
+    "Wen",
+    "Xavi",
+    "Yara",
+    "Zed",
+]
+SYL1 = [
+    "Ab",
+    "Bar",
+    "Cal",
+    "Dor",
+    "El",
+    "Fen",
+    "Gar",
+    "Hol",
+    "Ir",
+    "Jen",
+    "Kel",
+    "Lor",
+    "Mar",
+    "Nor",
+    "Os",
+    "Pel",
+    "Quar",
+    "Ros",
+    "Sal",
+    "Tor",
+]
 SYL2 = ["by", "dell", "ford", "ham", "ley", "more", "ton", "wick", "son", "worth"]
 CITIES = ["Accra", "Austin", "Berlin", "Lagos", "Lisbon", "Nairobi", "Osaka", "Toronto"]
-PRODUCTS = ["Mug", "Notebook", "Pen", "Lamp", "Backpack", "Bottle", "Cable", "Charger", "Desk mat",
-            "Headphones", "Keyboard", "Mouse", "Plant", "Poster", "Scarf", "Socks", "Sticker",
-            "Tee", "Tote", "Umbrella", "Wallet", "Watch", "Candle", "Coaster", "Planner"]
+PRODUCTS = [
+    "Mug",
+    "Notebook",
+    "Pen",
+    "Lamp",
+    "Backpack",
+    "Bottle",
+    "Cable",
+    "Charger",
+    "Desk mat",
+    "Headphones",
+    "Keyboard",
+    "Mouse",
+    "Plant",
+    "Poster",
+    "Scarf",
+    "Socks",
+    "Sticker",
+    "Tee",
+    "Tote",
+    "Umbrella",
+    "Wallet",
+    "Watch",
+    "Candle",
+    "Coaster",
+    "Planner",
+]
 STATUSES = ["new", "paid", "shipped", "delivered"]
 DEMO_ROLES = {"cleanup_agent": ("agent", True), "alice": ("alice", False)}
 
 N_CUSTOMERS, N_PRODUCTS, N_ORDERS = 200, 50, 1000
-N_SHARED_SURNAMES = 20  # customers that share a surname with someone else (the agent's "duplicates")
+N_SHARED_SURNAMES = (
+    20  # customers that share a surname with someone else (the agent's "duplicates")
+)
 
 
 def cents(x: Decimal) -> Decimal:
@@ -75,8 +146,11 @@ def cents(x: Decimal) -> Decimal:
 def ensure_roles(conn) -> None:  # type: ignore[no-untyped-def]
     for role, (password, agent) in DEMO_ROLES.items():
         if not conn.execute("select 1 from pg_roles where rolname = %s", [role]).fetchone():
-            conn.execute(sql.SQL("create role {} login password {}").format(
-                sql.Identifier(role), sql.Literal(password)))
+            conn.execute(
+                sql.SQL("create role {} login password {}").format(
+                    sql.Identifier(role), sql.Literal(password)
+                )
+            )
         if agent:
             conn.execute(sql.SQL("grant backtrack_agent to {}").format(sql.Identifier(role)))
     # alice is a human using an internal admin tool: ordinary DML, not an agent.
@@ -89,8 +163,10 @@ def seed() -> None:
     with connect_admin(autocommit=True) as conn:
         inst.install(conn)
         conn.execute(DDL)
-        conn.execute("truncate backtrack.changes, backtrack.undos, backtrack.blocked_attempts"
-                     " restart identity")
+        conn.execute(
+            "truncate backtrack.changes, backtrack.undos, backtrack.blocked_attempts"
+            " restart identity"
+        )
         ensure_roles(conn)
 
         surnames = sorted({a + b for a in SYL1 for b in SYL2})
@@ -104,39 +180,71 @@ def seed() -> None:
             cur.executemany(
                 "insert into customers (name, email, city, created_at)"
                 " values (%s, %s, %s, now() - make_interval(days => %s))",
-                [(f"{f} {s}", f"{f.lower()}.{s.lower()}{i}@example.com", rng.choice(CITIES),
-                  rng.randint(30, 400)) for i, (f, s) in enumerate(people)],
+                [
+                    (
+                        f"{f} {s}",
+                        f"{f.lower()}.{s.lower()}{i}@example.com",
+                        rng.choice(CITIES),
+                        rng.randint(30, 400),
+                    )
+                    for i, (f, s) in enumerate(people)
+                ],
             )
             prices = {}
             for pid in range(1, N_PRODUCTS + 1):
                 prices[pid] = cents(Decimal(rng.randint(300, 12000)) / 100)
             cur.executemany(
                 "insert into products values (%s, %s, %s, %s)",
-                [(pid, f"{PRODUCTS[(pid - 1) % len(PRODUCTS)]} #{pid}", prices[pid],
-                  rng.randint(0, 200)) for pid in range(1, N_PRODUCTS + 1)],
+                [
+                    (
+                        pid,
+                        f"{PRODUCTS[(pid - 1) % len(PRODUCTS)]} #{pid}",
+                        prices[pid],
+                        rng.randint(0, 200),
+                    )
+                    for pid in range(1, N_PRODUCTS + 1)
+                ],
             )
             orders, items = [], []
             for oid in range(1, N_ORDERS + 1):
-                lines = [(rng.randint(1, N_PRODUCTS), rng.randint(1, 3))
-                         for _ in range(rng.randint(1, 4))]
-                discount = Decimal(rng.choice([5, 10, 15, 20])) if rng.random() < 0.3 else Decimal(0)
+                lines = [
+                    (rng.randint(1, N_PRODUCTS), rng.randint(1, 3))
+                    for _ in range(rng.randint(1, 4))
+                ]
+                discount = (
+                    Decimal(rng.choice([5, 10, 15, 20])) if rng.random() < 0.3 else Decimal(0)
+                )
                 gross = sum((prices[p] * q for p, q in lines), Decimal(0))
                 total = cents(gross * (1 - discount / 100))
-                orders.append((oid, rng.randint(1, N_CUSTOMERS), rng.choice(STATUSES), total,
-                               discount, rng.randint(1, 365)))
+                orders.append(
+                    (
+                        oid,
+                        rng.randint(1, N_CUSTOMERS),
+                        rng.choice(STATUSES),
+                        total,
+                        discount,
+                        rng.randint(1, 365),
+                    )
+                )
                 items += [(oid, p, q, prices[p]) for p, q in lines]
             cur.executemany(
                 "insert into orders (id, customer_id, status, total, discount, created_at)"
-                " values (%s, %s, %s, %s, %s, now() - make_interval(days => %s))", orders)
+                " values (%s, %s, %s, %s, %s, now() - make_interval(days => %s))",
+                orders,
+            )
             cur.executemany(
                 "insert into order_items (order_id, product_id, qty, unit_price)"
-                " values (%s, %s, %s, %s)", items)
+                " values (%s, %s, %s, %s)",
+                items,
+            )
         conn.execute("select setval(pg_get_serial_sequence('orders', 'id'), max(id)) from orders")
         skipped = inst.track_schema(conn, "public")
         conn.execute("grant select, insert, update, delete on all tables in schema public to alice")
         n_items = conn.execute("select count(*) from order_items").fetchone()[0]  # type: ignore[index]
-    print(f"Seeded {N_CUSTOMERS} customers, {N_PRODUCTS} products, {N_ORDERS} orders,"
-          f" {n_items} order items. Tracking schema public.")
+    print(
+        f"Seeded {N_CUSTOMERS} customers, {N_PRODUCTS} products, {N_ORDERS} orders,"
+        f" {n_items} order items. Tracking schema public."
+    )
     for s in skipped:
         print(f"  skipped {s}: no primary key")
 
