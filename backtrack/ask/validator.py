@@ -138,7 +138,9 @@ def wrap_with_limit(stmt: exp.Query, limit: int = ROW_LIMIT) -> str:
     """SELECT * FROM (<sql>) AS q LIMIT <limit>, built on the AST (never by string pasting)."""
     sub = exp.Subquery(this=stmt.copy(), alias=exp.TableAlias(this=exp.to_identifier("q")))
     wrapped = exp.select("*").from_(sub).limit(limit)
-    return wrapped.sql(dialect="postgres")
+    # comments=False: model-written comments never reach the server (defense in depth; sqlglot
+    # already escapes "*/" inside them).
+    return wrapped.sql(dialect="postgres", comments=False)
 
 
 def validate_and_wrap(query: str, limit: int = ROW_LIMIT) -> str:
