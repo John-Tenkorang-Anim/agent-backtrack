@@ -8,11 +8,13 @@ import json
 import typer
 
 from backtrack import install as inst
+from backtrack import queries
 from backtrack.db import connect_admin
 from backtrack.undo import ApplyRequest, Selector, UndoError
 from backtrack.undo import apply as undo_apply
 from backtrack.undo import preview as undo_preview
 from backtrack.undo.models import Resolution
+from backtrack.undo.planner import dumps_exact
 
 app = typer.Typer(
     help="Agent Backtrack: Ctrl+Z for Postgres and the AI agents touching it.", no_args_is_help=True
@@ -47,6 +49,91 @@ def track(
 
 
 STATUS_COLOR = {"ok": "green", "conflict": "yellow", "unsupported": "red"}
+KIND_COLOR = {"human": "blue", "app": "white", "agent": "magenta", "backtrack": "green"}
+
+
+@app.command()
+def timeline(
+    actor: str | None = typer.Option(None, help="Only this actor"),
+    session: str | None = typer.Option(None, help="Only this session"),
+    kind: str | None = typer.Option(None, help="human | app | agent | backtrack"),
+    flagged: bool = typer.Option(False, "--flagged", help="Only flagged transactions"),
+    limit: int = typer.Option(50, help="How many transactions"),
+) -> None:
+    """Recent transactions, newest first, with flags."""
+    with connect_admin(autocommit=True) as conn:
+        conn.execute("set timezone = 'UTC'")
+        page = queries.timeline(
+            conn, actor=actor, session_id=session, kind=kind, flagged_only=flagged, limit=limit
+        )
+    if not page["transactions"]:
+        typer.echo("No changes yet. Run `python demo/seed.py` and `python demo/buggy_agent.py`.")
+    for tx in page["transactions"]:
+        c = tx["counts"]
+        head = (
+            f"tx {tx['txid']}  {tx['started_at']:%Y-%m-%d %H:%M:%S}  {tx['actor']} ({tx['actor_kind']})"
+            f"  session={tx['session_id'] or '-'}  +{c['insert']} ~{c['update']} -{c['delete']}"
+            f"  {', '.join(tx['tables'])}"
+        )
+        typer.secho(head, fg="red" if tx["flags"] else KIND_COLOR.get(tx["actor_kind"]))
+        for f in tx["flags"]:
+            typer.secho(f"    ! {f['code']}: {f['reason']}", fg="red")
+
+
+@app.command()
+def history(
+    table: str = typer.Argument(..., help="schema.table (default schema: public)"),
+    pk: str = typer.Option(..., help="Primary key as JSON, e.g. '{\"id\": 812}'"),
+) -> None:
+    """Every version of one row (follows primary-key changes)."""
+    schema, _, name = table.rpartition(".")
+    with connect_admin(autocommit=True) as conn:
+        conn.execute("set timezone = 'UTC'")
+        h = queries.row_history(conn, schema or "public", name, pk)
+    if h is None:
+        typer.secho("No such row and no history.", fg="red")
+        raise typer.Exit(1)
+    for v in h["versions"]:
+        typer.secho(
+            f"#{v['id']} tx {v['txid']} {v['changed_at']:%Y-%m-%d %H:%M:%S}"
+            f" {v['op']} by {v['actor']} ({v['actor_kind']})"
+            f"{' session ' + v['session_id'] if v['session_id'] else ''}",
+            fg=KIND_COLOR.get(v["actor_kind"]),
+            bold=True,
+        )
+        for d in v["diff"]:
+            if d["changed"]:
+                typer.echo(
+                    f"    {d['column']}: {dumps_exact(d['before'])} -> {dumps_exact(d['after'])}"
+                )
+    typer.echo(f"Current: {dumps_exact(h['current']) if h['exists'] else '(does not exist)'}")
+
+
+@app.command()
+def ask(question: str = typer.Argument(..., help="A plain-English question")) -> None:
+    """Answer a question with LLM-written, validated, read-only SQL."""
+    from backtrack.ask.llm import OpenAICompatLLM
+    from backtrack.ask.nl2sql import AskError
+    from backtrack.ask.nl2sql import ask as run_ask
+    from backtrack.ask.schema_context import schema_context
+    from backtrack.config import get_settings
+
+    with connect_admin(autocommit=True) as conn:
+        schema = schema_context(conn)
+    try:
+        result = run_ask(OpenAICompatLLM(), schema, get_settings().reader_database_url, question)
+    except AskError as e:
+        typer.secho(f"error: {e.message}", fg="red", err=True)
+        if e.sql:
+            typer.echo(e.sql, err=True)
+        raise typer.Exit(1) from e
+    typer.secho(result.answer, bold=True)
+    typer.echo(f"\n-- {result.reasoning}\n{result.sql}\n")
+    typer.echo(" | ".join(result.columns))
+    for row in result.rows[:50]:
+        typer.echo(" | ".join(dumps_exact(v) for v in row))
+    if len(result.rows) > 50:
+        typer.echo(f"... {len(result.rows) - 50} more rows")
 
 
 def _row_ids(conn, specs: list[str]) -> list[str]:  # type: ignore[no-untyped-def]

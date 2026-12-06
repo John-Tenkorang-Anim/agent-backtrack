@@ -12,8 +12,12 @@ import json
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel
 
 from backtrack.undo.models import (
     Action,
@@ -36,7 +40,11 @@ def parse_json(text: str) -> Any:
 
 
 def dumps_exact(value: Any) -> str:
-    """JSON text with Decimals written as exact numbers (json.dumps can't do that)."""
+    """JSON text with Decimals written as exact numbers (json.dumps can't do that).
+
+    Also renders the other values rows contain: datetimes as ISO 8601, UUIDs and intervals as
+    strings, bytes as Postgres-style hex.
+    """
     if isinstance(value, Decimal):
         if value.is_finite():
             return str(value)
@@ -47,8 +55,16 @@ def dumps_exact(value: Any) -> str:
             + ", ".join(f"{json.dumps(str(k))}: {dumps_exact(v)}" for k, v in value.items())
             + "}"
         )
-    if isinstance(value, list | tuple):
+    if isinstance(value, list | tuple | set | frozenset):
         return "[" + ", ".join(dumps_exact(v) for v in value) + "]"
+    if isinstance(value, datetime | date | time):
+        return json.dumps(value.isoformat())
+    if isinstance(value, bytes | bytearray | memoryview):
+        return json.dumps("\\x" + bytes(value).hex())  # Postgres bytea hex format
+    if isinstance(value, UUID | timedelta):
+        return json.dumps(str(value))
+    if isinstance(value, BaseModel):
+        return dumps_exact(value.model_dump())
     return json.dumps(value)
 
 
