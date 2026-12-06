@@ -41,11 +41,12 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
-ignore = ["B008"]  # typer/fastapi use call defaults by design
+ignore = ["B008", "E501"]  # typer/fastapi call defaults; line length is ruff format's job
 
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
+plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 module = ["backtrack.undo.*", "backtrack.ask.*"]

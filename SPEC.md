@@ -268,6 +268,7 @@ def agent_session(conn, actor: str, session_id: str | None = None, kind: str = "
     Catches Backtrack guardrail errors, records them in backtrack.blocked_attempts
     via a separate admin connection, then re-raises."""
 
+
 def tag_transaction(conn, actor: str, kind: str = "app", session_id: str | None = None):
     """SET LOCAL equivalents for a single transaction (for web apps)."""
 ```

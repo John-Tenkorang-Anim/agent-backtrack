@@ -21,10 +21,18 @@ as $$
   )
 $$;
 
+-- The SET clauses pin how to_jsonb() renders session-dependent types (timestamptz offsets,
+-- intervals, floats, bytea). Without them, a row written by a session in another time zone would
+-- serialize differently from the same row read later, and undo would report false "drift".
+-- backtrack.normalize_session() applies the same settings when undo reads current rows.
 create or replace function backtrack.capture() returns trigger
 language plpgsql
 security definer
 set search_path = pg_catalog, backtrack
+set timezone = 'UTC'
+set intervalstyle = 'postgres'
+set extra_float_digits = 3
+set bytea_output = 'hex'
 as $$
 declare
   pk_cols  text[] := TG_ARGV;   -- primary key column names, passed when the trigger is attached

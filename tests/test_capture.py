@@ -37,7 +37,9 @@ def test_insert_update_delete_recorded(shop: TestDB) -> None:
     ins, upd, dele = rows
     assert ins["pk"] == {"id": 1} and ins["old_row"] is None
     assert ins["new_row"] == {"id": 1, "name": "Mug", "price": Decimal("9.50"), "stock": 3}
-    assert upd["old_row"]["price"] == Decimal("9.50") and upd["new_row"]["price"] == Decimal("10.25")
+    assert upd["old_row"]["price"] == Decimal("9.50") and upd["new_row"]["price"] == Decimal(
+        "10.25"
+    )
     assert upd["changed_cols"] == ["price", "stock"]
     assert upd["old_pk"] is None
     assert dele["pk"] == {"id": 1} and dele["new_row"] is None
@@ -117,12 +119,25 @@ def test_cascaded_deletes_share_txid(shop: TestDB) -> None:
     with shop.admin() as c:
         c.execute("insert into products values (1, 'Mug', 1, 1)")
         cid = c.execute("insert into customers (name) values ('Ann') returning id").fetchone()[0]
-        oid = c.execute("insert into orders (customer_id) values (%s) returning id", [cid]).fetchone()[0]
-        c.execute("insert into order_items (order_id, product_id, qty, unit_price) values (%s, 1, 2, 3)", [oid])
-        c.execute("insert into order_items (order_id, product_id, qty, unit_price) values (%s, 1, 1, 5)", [oid])
+        oid = c.execute(
+            "insert into orders (customer_id) values (%s) returning id", [cid]
+        ).fetchone()[0]
+        c.execute(
+            "insert into order_items (order_id, product_id, qty, unit_price) values (%s, 1, 2, 3)",
+            [oid],
+        )
+        c.execute(
+            "insert into order_items (order_id, product_id, qty, unit_price) values (%s, 1, 1, 5)",
+            [oid],
+        )
         c.execute("delete from customers where id = %s", [cid])
         rows = changes(c, "op = 'DELETE'")
-    assert sorted(r["table_name"] for r in rows) == ["customers", "order_items", "order_items", "orders"]
+    assert sorted(r["table_name"] for r in rows) == [
+        "customers",
+        "order_items",
+        "order_items",
+        "orders",
+    ]
     assert len({r["txid"] for r in rows}) == 1
 
 
@@ -141,8 +156,13 @@ def test_composite_pk_and_generated_columns_captured(shop: TestDB) -> None:
     with shop.admin() as c:
         c.execute("insert into products values (1, 'Mug', 1, 1)")
         cid = c.execute("insert into customers (name) values ('Ann') returning id").fetchone()[0]
-        oid = c.execute("insert into orders (customer_id) values (%s) returning id", [cid]).fetchone()[0]
-        c.execute("insert into order_items (order_id, product_id, qty, unit_price) values (%s, 1, 3, 2.5)", [oid])
+        oid = c.execute(
+            "insert into orders (customer_id) values (%s) returning id", [cid]
+        ).fetchone()[0]
+        c.execute(
+            "insert into order_items (order_id, product_id, qty, unit_price) values (%s, 1, 3, 2.5)",
+            [oid],
+        )
         (item,) = changes(c, "table_name = 'order_items'")
     assert item["new_row"]["line_total"] == Decimal("7.50")
 
