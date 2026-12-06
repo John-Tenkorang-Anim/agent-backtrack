@@ -5,21 +5,25 @@
 -- every superuser, and the bootstrap admin (backtrack_admin in docker-compose) is a superuser,
 -- so every admin change would be recorded as an agent change and hit the agent row limit.
 -- Walking pg_auth_members gives real membership only.
+-- plpgsql rather than SQL on purpose: it runs once per captured row, and Postgres 16 re-plans a
+-- non-inlinable SQL function's body on every call, while plpgsql caches the plan per session.
+-- That alone was ~70% of the capture overhead (bench/write_overhead.py).
 create or replace function backtrack.is_agent(r name default session_user) returns boolean
-language sql stable
+language plpgsql stable
 security definer
 set search_path = pg_catalog
 as $$
-  with recursive up(oid) as (
-    select m.roleid from pg_auth_members m join pg_roles me on me.oid = m.member
-     where me.rolname = r
-    union
-    select m.roleid from pg_auth_members m join up on m.member = up.oid
-  )
-  select exists (
+begin
+  return exists (
+    with recursive up(oid) as (
+      select m.roleid from pg_auth_members m join pg_roles me on me.oid = m.member
+       where me.rolname = r
+      union
+      select m.roleid from pg_auth_members m join up on m.member = up.oid
+    )
     select 1 from up join pg_roles g on g.oid = up.oid where g.rolname = 'backtrack_agent'
-  )
-$$;
+  );
+end $$;
 
 -- The SET clauses pin how to_jsonb() renders session-dependent types (timestamptz offsets,
 -- intervals, floats, bytea). Without them, a row written by a session in another time zone would
