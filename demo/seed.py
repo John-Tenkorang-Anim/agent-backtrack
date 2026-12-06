@@ -158,10 +158,10 @@ def ensure_roles(conn) -> None:  # type: ignore[no-untyped-def]
     conn.execute("grant select, insert, update, delete on all tables in schema public to alice")
 
 
-def seed() -> None:
+def seed(dsn: str | None = None, reader_dsn: str | None = None) -> None:
     rng = random.Random(812)
-    with connect_admin(autocommit=True) as conn:
-        inst.install(conn)
+    with connect_admin(dsn, autocommit=True) as conn:
+        inst.install(conn, reader_dsn=reader_dsn)
         conn.execute(DDL)
         conn.execute(
             "truncate backtrack.changes, backtrack.undos, backtrack.blocked_attempts"
