@@ -45,7 +45,7 @@ FEW_SHOTS: list[tuple[str, str]] = [
         "select id as change_id, txid, changed_at, actor, actor_kind, session_id,"
         " old_row ->> 'total' as old_total, new_row ->> 'total' as new_total"
         " from backtrack.changes where schema_name = 'public' and table_name = 'orders'"
-        " and pk = '{\"id\": 812}'::jsonb and op = 'UPDATE' and 'total' = any(changed_cols)"
+        " and pk = jsonb_build_object('id', 812) and op = 'UPDATE' and 'total' = any(changed_cols)"
         " order by id",
     ),
     (
@@ -59,8 +59,8 @@ FEW_SHOTS: list[tuple[str, str]] = [
         "Show the history of customer 42",
         "select id as change_id, txid, changed_at, actor, actor_kind, op, changed_cols,"
         " old_row, new_row from backtrack.changes where schema_name = 'public'"
-        " and table_name = 'customers' and (pk = '{\"id\": 42}'::jsonb"
-        " or old_pk = '{\"id\": 42}'::jsonb) order by id",
+        " and table_name = 'customers' and (pk = jsonb_build_object('id', 42)"
+        " or old_pk = jsonb_build_object('id', 42)) order by id",
     ),
     (
         "How many orders have a total of zero right now?",
@@ -142,7 +142,7 @@ def build_messages(
 def generate_sql(
     llm: LLM, schema: str, question: str, error: str | None = None, previous: str | None = None
 ) -> tuple[str, str]:
-    reply = llm.complete(build_messages(schema, question, error, previous))
+    reply = llm.complete(build_messages(schema, question, error, previous), json_mode=True)
     obj = parse_json_object(reply)
     query = obj.get("sql")
     if not isinstance(query, str) or not query.strip():

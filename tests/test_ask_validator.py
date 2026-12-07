@@ -210,3 +210,43 @@ def test_ask_retry_sends_the_error_back(shop: TestDB) -> None:
     assert result.attempts == 2
     assert result.rows == [[0]]
     assert "rejected by the validator" in seen[0][-1]["content"]
+
+
+# --- the LLM client's JSON mode ---------------------------------------------------------------
+
+
+def _fake_post(statuses: list[int], seen: list[dict[str, Any]]) -> Any:
+    import httpx
+
+    def post(url: str, *, json: dict[str, Any], **_: Any) -> httpx.Response:
+        seen.append(dict(json))
+        status = statuses.pop(0)
+        body = {"choices": [{"message": {"content": '{"sql": "select 1"}'}}]}
+        return httpx.Response(status, json=body, request=httpx.Request("POST", url))
+
+    return post
+
+
+def test_json_mode_requests_json_and_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    import httpx
+
+    from backtrack.ask.llm import OpenAICompatLLM
+    from backtrack.config import Settings
+
+    llm = OpenAICompatLLM(Settings(llm_base_url="http://llm.test/v1"))
+    seen: list[dict[str, Any]] = []
+    monkeypatch.setattr(httpx, "post", _fake_post([200], seen))
+    assert llm.complete([{"role": "user", "content": "q"}], json_mode=True) == '{"sql": "select 1"}'
+    assert seen[0]["response_format"] == {"type": "json_object"}
+
+    # A server that rejects response_format gets one plain retry.
+    seen.clear()
+    monkeypatch.setattr(httpx, "post", _fake_post([400, 200], seen))
+    llm.complete([{"role": "user", "content": "q"}], json_mode=True)
+    assert "response_format" in seen[0] and "response_format" not in seen[1]
+
+    # Plain completions (summaries, stories) never ask for JSON.
+    seen.clear()
+    monkeypatch.setattr(httpx, "post", _fake_post([200], seen))
+    llm.complete([{"role": "user", "content": "q"}])
+    assert "response_format" not in seen[0]
