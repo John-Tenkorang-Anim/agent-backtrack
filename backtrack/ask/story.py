@@ -15,8 +15,8 @@ STORY_PROMPT = """\
 You narrate the history of one database row for an engineer, in chronological order, in 3-8 \
 short sentences. Say who created it, each change with field before -> after values, which \
 changes were part of larger transactions ("in the same transaction, 37 other orders were \
-changed"), and its current status. Cite change ids like "change #123". Use only the events \
-given. Plain text."""
+changed"), and its current status. Cite change ids as "change #<id>" using the change_id \
+values given. Use only the events given. Plain text."""
 
 KIND_LABEL = {
     "human": "human",

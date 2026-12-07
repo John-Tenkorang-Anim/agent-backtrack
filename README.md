@@ -166,7 +166,9 @@ so plan for retention (see Limitations).
   are paginated in the preview but applied in one transaction that holds row locks.
 - **Ask needs an OpenAI-compatible model** (Ollama by default). Answers come from validated,
   read-only SQL, but the summary is only as good as the model. Story falls back to a template
-  without one.
+  without one. With `qwen2.5:7b-instruct` on Ollama (a small local model), Ask answers 15 of 15
+  golden demo questions correctly (`tests/test_ask_golden.py`; the spec's bar is 12). That is
+  15 questions about one demo, not a broad benchmark.
 
 ### Where v0 goes beyond the spec
 

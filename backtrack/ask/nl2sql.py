@@ -89,8 +89,9 @@ FEW_SHOTS: list[tuple[str, str]] = [
 
 SUMMARY_PROMPT = """\
 You explain database query results to an engineer. Answer the question in 1-4 short sentences \
-using ONLY the rows given. Cite specific change ids (e.g. "change #1234") and transaction ids \
-(e.g. "tx 5678") when the rows contain them. If there are no rows, say so plainly. Do not \
+using ONLY the rows given. When the rows contain change ids or transaction ids, cite them in the \
+form "change #<id>" and "tx <txid>", using the real values from the rows; never cite an id that \
+is not in the rows. If there are no rows, say so plainly. Do not \
 invent facts. Plain text, no markdown tables."""
 
 
