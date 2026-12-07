@@ -203,10 +203,11 @@ def read_rows(
 @dataclass
 class Computed:
     selected: list[Change]
-    plans: list[RowPlan]  # in apply order (NOOPs last)
+    plans: list[RowPlan]  # display order: decisions first, then apply order, NOOPs last
     metas: dict[TableName, TableMeta | None]
     fks: list[ForeignKey]
     hash: str
+    steps: list[Step]  # every row's steps in apply order (for the SQL preview)
 
 
 def normalize_captured(
@@ -279,7 +280,10 @@ def compute(conn: Conn, selector: Selector, lock: bool = True) -> Computed:
         plans.append(
             planner.plan_row(lin, {k: on_table.get(k) for k in lin.keys}, metas[lin.table])
         )
-    # Show rows in the order apply would run them (by each row's first statement), NOOPs last.
+    # Display order: rows that need a decision (conflict, unsupported) first, so they are on the
+    # first page of a paginated preview; then the order apply would run them (by each row's
+    # first statement); NOOPs last. Display order never drives execution: apply re-derives the
+    # order with order_actions over the rows it actually applies.
     steps = planner.order_actions([st for p in plans for st in p.steps], fks)
     position: dict[str, int] = {}
     for i, st in enumerate(steps):
@@ -289,8 +293,11 @@ def compute(conn: Conn, selector: Selector, lock: bool = True) -> Computed:
             st.sql = render_statement(conn, st, meta)
     for p in plans:
         p.sql = "\n".join(st.sql for st in p.steps if st.sql) or None
-    ordered = sorted(plans, key=lambda p: position.get(p.row_id, len(steps)))
-    return Computed(selected, ordered, metas, fks, planner.preview_hash(plans, len(selected)))
+    rank = {"conflict": 0, "unsupported": 0, "ok": 1}
+    ordered = sorted(plans, key=lambda p: (rank[p.status], position.get(p.row_id, len(steps))))
+    return Computed(
+        selected, ordered, metas, fks, planner.preview_hash(plans, len(selected)), steps
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -518,7 +525,7 @@ def preview(
             rows=rows,
             offset=offset,
             limit=limit,
-            sql_preview=[st.sql for p in comp.plans for st in p.steps if st.sql],
+            sql_preview=[st.sql for st in comp.steps if st.sql],
             preview_hash=comp.hash,
             warnings=warnings,
             apply_check=check,

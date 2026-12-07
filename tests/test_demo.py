@@ -65,6 +65,10 @@ def test_demo_definition_of_done(
         assert [b["session_id"] for b in g["blocked_attempts"]] == [buggy_agent.SESSION_ID]
         sessions = {s["session_id"]: s for s in client.get("/api/sessions").json()}
         assert sessions[buggy_agent.SESSION_ID]["blocked_attempts"] == 1
+        # One badge per flag code for the session, even though many transactions carry it.
+        session_codes = [f["code"] for f in sessions[buggy_agent.SESSION_ID]["flags"]]
+        assert sorted(session_codes) == sorted(set(session_codes))
+        assert {"mass_change", "mass_delete", "zeroed_values"} <= set(session_codes)
 
         # Exactly one conflict: Alice's order.
         selector = {"session_id": buggy_agent.SESSION_ID}
@@ -76,6 +80,15 @@ def test_demo_definition_of_done(
         assert conflict["conflict"]["actor"] == "alice"
         assert conflict["conflict"]["kind"] == "later_change"
         assert preview["apply_check"]["ok"]
+        # Rows that need a decision come first, so they are on the first page of any preview.
+        assert preview["rows"][0]["row_id"] == conflict["row_id"]
+        first_page = client.post("/api/undo/preview", params={"limit": 5}, json=selector).json()
+        assert first_page["rows"][0]["row_id"] == conflict["row_id"]
+        assert first_page["preview_hash"] == preview["preview_hash"]
+        everything = client.post("/api/undo/preview", params={"limit": 1000}, json=selector)
+        by_sql = {
+            r["sql"]: (r["table_name"], r["pk"]) for r in everything.json()["rows"] if r["sql"]
+        }
 
         # Apply with skip: everything restored except Alice's order, which keeps her edit.
         res = client.post(
@@ -89,6 +102,21 @@ def test_demo_definition_of_done(
         )
         assert res.status_code == 200, res.text
         after = snapshot(db)
+
+        # The SQL preview lists statements in the order apply ran them (the undo's own
+        # captured changes, by id), minus the skipped row.
+        previewed = [
+            by_sql[s]
+            for s in preview["sql_preview"]
+            if by_sql[s] != ("orders", {"id": alice_order})
+        ]
+        undo_txs = client.get(
+            "/api/timeline", params={"session_id": res.json()["session_id"]}
+        ).json()["transactions"]
+        assert len(undo_txs) == 1
+        changes = client.get(f"/api/transactions/{undo_txs[0]['txid']}").json()["changes"]
+        executed = [(c["table_name"], c["pk"]) for c in sorted(changes, key=lambda c: c["id"])]
+        assert previewed == executed
         for table in ("customers", "products", "order_items"):
             assert after[table] == before[table], table
         orders_before = {r[0]: r for r in before["orders"]}
