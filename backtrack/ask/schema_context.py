@@ -45,6 +45,8 @@ Tips:
 - Read values from rows with ->> and cast before comparing numbers: ->> returns text such as
   '0.00', so write (new_row ->> 'total')::numeric = 0, never new_row ->> 'total' = '0'.
 - A column changed by an UPDATE: 'total' = any(changed_cols).
+- "What was X before a change" reads old_row (the row BEFORE that change); "what did it become"
+  reads new_row (AFTER). Example: a product's price before an edit is old_row ->> 'price'.
 - "Today" means changed_at >= date_trunc('day', now()).
 """
 
