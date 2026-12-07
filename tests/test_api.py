@@ -28,7 +28,9 @@ class FakeLLM:
         self.replies = list(replies)
         self.calls: list[list[Message]] = []
 
-    def complete(self, messages: list[Message], *, temperature: float = 0.0) -> str:
+    def complete(
+        self, messages: list[Message], *, temperature: float = 0.0, json_mode: bool = False
+    ) -> str:
         self.calls.append(messages)
         if not self.replies:
             raise LLMError("no scripted reply left")

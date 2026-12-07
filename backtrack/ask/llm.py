@@ -18,7 +18,9 @@ class LLMError(RuntimeError):
 
 
 class LLM(Protocol):
-    def complete(self, messages: list[Message], *, temperature: float = 0.0) -> str: ...
+    def complete(
+        self, messages: list[Message], *, temperature: float = 0.0, json_mode: bool = False
+    ) -> str: ...
 
 
 class OpenAICompatLLM:
@@ -29,20 +31,26 @@ class OpenAICompatLLM:
         self.model = s.llm_model
         self.timeout = timeout
 
-    def complete(self, messages: list[Message], *, temperature: float = 0.0) -> str:
+    def complete(
+        self, messages: list[Message], *, temperature: float = 0.0, json_mode: bool = False
+    ) -> str:
+        """One chat completion. json_mode asks the server to constrain output to valid JSON
+        (OpenAI's response_format, also supported by Ollama, vLLM and LM Studio). Small models
+        otherwise often break JSON by leaving double quotes inside the SQL string unescaped.
+        Servers that reject response_format with a 400 are retried once without it."""
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         body: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
         }
+        if json_mode:
+            body["response_format"] = {"type": "json_object"}
         try:
-            resp = httpx.post(
-                f"{self.base_url}/chat/completions",
-                json=body,
-                headers=headers,
-                timeout=self.timeout,
-            )
+            resp = self._post(body, headers)
+            if json_mode and resp.status_code == 400:
+                del body["response_format"]
+                resp = self._post(body, headers)
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"]
         except (httpx.HTTPError, KeyError, IndexError, ValueError) as e:
@@ -51,6 +59,11 @@ class OpenAICompatLLM:
                 " BACKTRACK_LLM_MODEL and BACKTRACK_LLM_API_KEY."
             ) from e
         return str(content)
+
+    def _post(self, body: dict[str, Any], headers: dict[str, str]) -> httpx.Response:
+        return httpx.post(
+            f"{self.base_url}/chat/completions", json=body, headers=headers, timeout=self.timeout
+        )
 
 
 def parse_json_object(text: str) -> dict[str, Any]:

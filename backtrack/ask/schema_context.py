@@ -41,8 +41,9 @@ Table backtrack.blocked_attempts: statements the guardrails blocked.
   message text, statement text
 
 Tips:
-- Find one row's history with pk = '{"id": 812}'::jsonb (exact JSON, numbers unquoted).
-- Read values from rows with ->> and cast: (old_row ->> 'total')::numeric.
+- Find one row's history with pk = jsonb_build_object('id', 812).
+- Read values from rows with ->> and cast before comparing numbers: ->> returns text such as
+  '0.00', so write (new_row ->> 'total')::numeric = 0, never new_row ->> 'total' = '0'.
 - A column changed by an UPDATE: 'total' = any(changed_cols).
 - "Today" means changed_at >= date_trunc('day', now()).
 """
