@@ -7,6 +7,9 @@ AI agent), in which session, and what the row looked like before and after. When
 wrong, you can see exactly what it did and undo just that session, row by row. Later human edits
 are never silently overwritten, and every undo can itself be undone.
 
+![The demo: a buggy agent's transactions flagged red, the undo preview with one conflict (a
+human's later edit), the row's story, and the undo history](docs/demo.gif)
+
 ## The problem
 
 AI agents now get write access to real databases, and they fail in ways backups don't fix well:

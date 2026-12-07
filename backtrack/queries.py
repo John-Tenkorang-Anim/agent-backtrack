@@ -184,8 +184,13 @@ def sessions(conn: Conn, limit: int = 200) -> list[dict[str, Any]]:
         "   max(last_change_id) as last_change_id"
         "   from flagged group by session_id)"
         " select s.*,"
-        "  (select coalesce(jsonb_agg(distinct f), '[]'::jsonb) from flagged f2,"
-        "     jsonb_array_elements(f2.flags) f where f2.session_id = s.session_id) as flags,"
+        # One flag per code for the session: each transaction's reason differs ("61 rows",
+        # "100 rows"), so distinct on the whole object would repeat codes. Keep the reason
+        # from the session's first flagged transaction.
+        "  (select coalesce(jsonb_agg(d.f order by d.f ->> 'code'), '[]'::jsonb) from ("
+        "     select distinct on (f ->> 'code') f from flagged f2,"
+        "       jsonb_array_elements(f2.flags) f where f2.session_id = s.session_id"
+        "     order by f ->> 'code', f2.first_change_id) d) as flags,"
         "  (select count(*) from backtrack.blocked_attempts b where b.session_id = s.session_id)"
         "     as blocked_attempts,"
         "  (select jsonb_build_object('undo_id', u.id, 'at', u.created_at,"
