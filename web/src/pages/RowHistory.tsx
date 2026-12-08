@@ -1,7 +1,8 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { api, type Row } from "../api";
+import { OP_TEXT } from "../components/TransactionDrawer";
 import { Diff } from "../components/Diff";
-import { ActorChip, Button, Card, Empty, ErrorBox, PageHeader, Spinner, Value } from "../components/ui";
+import { ActorChip, Button, Empty, ErrorBox, Label, PageHeader, Prose, Spinner, Value } from "../components/ui";
 import { fmtPk, fmtTime } from "../format";
 import { useUI } from "../ui-context";
 
@@ -25,11 +26,11 @@ export function RowHistoryPage({ schema, table, pk }: { schema: string; table: s
   return (
     <>
       <PageHeader
-        title={`${schema}.${table} · ${fmtPk(parsed)}`}
-        subtitle="Every version of this row, oldest first (follows primary-key changes)."
+        title={`${schema}.${table} ${fmtPk(parsed)}`}
+        subtitle="Every version of this row, oldest first. Follows the row through primary-key changes."
         actions={
-          <Button variant="primary" onClick={() => story.mutate()} disabled={story.isPending || !h}>
-            {story.isPending ? "Writing…" : "✦ Tell me the story"}
+          <Button onClick={() => story.mutate()} disabled={story.isPending || !h}>
+            {story.isPending ? "Writing…" : "Tell me the story"}
           </Button>
         }
       />
@@ -37,52 +38,60 @@ export function RowHistoryPage({ schema, table, pk }: { schema: string; table: s
       {q.error && <ErrorBox error={q.error} />}
       {story.error && <ErrorBox error={story.error} />}
       {story.data && (
-        <Card className="mb-5 border-l-4 border-l-violet-500 px-5 py-4">
-          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-slate-400">
-            Story {story.data.source === "template" && "· (no LLM reachable: generated from the history)"}
-          </p>
-          <p className="whitespace-pre-line text-sm leading-relaxed text-slate-800">{story.data.narrative}</p>
-        </Card>
+        <section className="mb-8">
+          <Label>
+            Story
+            {story.data.source === "template" && (
+              <span className="font-normal text-neutral-400"> (no model reachable, so this is written from a template)</span>
+            )}
+          </Label>
+          <Prose>{story.data.narrative}</Prose>
+        </section>
       )}
       {h && (
         <>
-          <Card className="mb-5 px-5 py-4">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-slate-400">
-              Now · {h.exists ? "exists" : "does not exist"}
-            </p>
-            {h.current ? (
-              <div className="grid grid-cols-2 gap-x-6 gap-y-1 md:grid-cols-3">
+          <section className="mb-8">
+            <Label>{h.exists ? "Current values" : "Current values: the row no longer exists"}</Label>
+            {h.current && (
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1 rounded-md border border-neutral-200 px-4 py-3 sm:grid-cols-[max-content_1fr_max-content_1fr]">
                 {Object.entries(h.current).map(([k, v]) => (
-                  <div key={k} className="flex gap-2 text-xs">
-                    <span className="font-mono text-slate-500">{k}</span>
-                    <Value v={v} />
+                  <div key={k} className="contents">
+                    <dt className="font-mono text-xs leading-5 text-neutral-500">{k}</dt>
+                    <dd className="min-w-0 text-xs leading-5">
+                      <Value v={v} />
+                    </dd>
                   </div>
                 ))}
-              </div>
-            ) : (
-              <p className="text-sm text-slate-500">This row was deleted.</p>
+              </dl>
             )}
-          </Card>
-          {h.versions.length === 0 && <Empty title="No captured history for this row (it existed before tracking started)." />}
-          <ol className="relative space-y-4 border-l-2 border-slate-200 pl-6">
+          </section>
+
+          <Label>Versions</Label>
+          {h.versions.length === 0 && (
+            <Empty title="No captured history for this row.">It existed before tracking started and hasn't changed since.</Empty>
+          )}
+          <ol className="border-t border-neutral-200">
             {h.versions.map((v) => (
-              <li key={v.id} className="relative">
-                <span className="absolute -left-[33px] top-3 h-4 w-4 rounded-full border-2 border-white bg-slate-400 ring-2 ring-slate-200" />
-                <Card className="px-4 py-3">
-                  <div className="mb-2 flex flex-wrap items-center gap-3">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700">{v.op}</span>
-                    <ActorChip actor={v.actor} kind={v.actor_kind} />
-                    <span className="text-xs text-slate-500">{fmtTime(v.changed_at)}</span>
-                    <button type="button" className="font-mono text-xs text-blue-700 hover:underline" onClick={() => ui.openTx(v.txid)}>
-                      tx {v.txid}
-                    </button>
-                    {v.tx_size > 1 && (
-                      <span className="text-xs text-slate-500">with {v.tx_size - 1} other change(s) in {v.tx_tables.join(", ")}</span>
-                    )}
-                    <span className="ml-auto font-mono text-[11px] text-slate-400">#{v.id}</span>
-                  </div>
-                  <Diff diff={v.diff} onlyChanged={v.op === "UPDATE"} />
-                </Card>
+              <li key={v.id} className="border-b border-neutral-200 py-3">
+                <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-[13px]">
+                  <span className={`font-mono text-xs font-medium ${OP_TEXT[v.op]}`}>{v.op}</span>
+                  <ActorChip actor={v.actor} kind={v.actor_kind} />
+                  <span className="text-neutral-500">{fmtTime(v.changed_at)}</span>
+                  <button
+                    type="button"
+                    className="font-mono text-xs text-neutral-600 underline decoration-neutral-300 underline-offset-2 hover:text-neutral-900"
+                    onClick={() => ui.openTx(v.txid)}
+                  >
+                    tx {v.txid}
+                  </button>
+                  {v.tx_size > 1 && (
+                    <span className="text-xs text-neutral-500">
+                      with {v.tx_size - 1} other {v.tx_size === 2 ? "change" : "changes"} in {v.tx_tables.join(", ")}
+                    </span>
+                  )}
+                  <span className="ml-auto font-mono text-xs text-neutral-400">#{v.id}</span>
+                </div>
+                <Diff diff={v.diff} onlyChanged={v.op === "UPDATE"} />
               </li>
             ))}
           </ol>

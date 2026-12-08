@@ -1,23 +1,23 @@
 import type { FieldDiff, Json, Row } from "../api";
 import { Value } from "./ui";
 
-// Field-level diff: before -> after, changed fields highlighted.
+// Field-level diff: before -> after. Changed fields get a faint highlight; the old value is struck.
 export function Diff({ diff, onlyChanged = false }: { diff: FieldDiff[]; onlyChanged?: boolean }) {
   const rows = onlyChanged ? diff.filter((d) => d.changed) : diff;
   return (
-    <table className="w-full table-fixed text-left">
+    <table className="w-full table-fixed border-collapse text-left">
       <thead>
-        <tr className="text-[11px] uppercase tracking-wide text-slate-400">
-          <th className="w-1/4 py-1 pr-2 font-medium">Column</th>
-          <th className="w-[37.5%] py-1 pr-2 font-medium">Before</th>
-          <th className="w-[37.5%] py-1 font-medium">After</th>
+        <tr className="text-xs text-neutral-400">
+          <th className="w-1/4 py-1 pr-2 font-normal">Column</th>
+          <th className="w-[37.5%] py-1 pr-2 font-normal">Before</th>
+          <th className="w-[37.5%] py-1 font-normal">After</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((d) => (
-          <tr key={d.column} className={d.changed ? "bg-amber-50/70" : ""}>
-            <td className="py-1 pr-2 align-top font-mono text-xs text-slate-600">{d.column}</td>
-            <td className={`py-1 pr-2 align-top ${d.changed ? "line-through decoration-red-300" : ""}`}>
+          <tr key={d.column} className={`border-t border-neutral-100 text-xs leading-5 ${d.changed ? "bg-yellow-50" : ""}`}>
+            <td className="py-1 pr-2 align-top font-mono text-xs text-neutral-600">{d.column}</td>
+            <td className={`py-1 pr-2 align-top ${d.changed ? "line-through decoration-neutral-400" : ""}`}>
               <Value v={d.before} muted={!d.changed} />
             </td>
             <td className="py-1 align-top">

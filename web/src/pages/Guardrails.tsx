@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, type AgentRole } from "../api";
-import { Button, Card, Code, Empty, ErrorBox, PageHeader, Spinner } from "../components/ui";
-import { fmtTime } from "../format";
+import { Button, Code, Empty, ErrorBox, Label, PageHeader, Spinner, TABLE, TD, TH } from "../components/ui";
+import { fmtStamp } from "../format";
 import { useUI } from "../ui-context";
 
 function PolicyRow({ role }: { role: AgentRole }) {
@@ -16,35 +16,36 @@ function PolicyRow({ role }: { role: AgentRole }) {
     mutationFn: () => api.setPolicy(role.role, { max_rows_per_statement: rows, allow_ddl: ddl, allow_truncate: trunc }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["guardrails"] });
-      ui.toast({ tone: "success", message: `Policy for ${role.role} saved.` });
+      ui.toast({ tone: "success", message: `Saved the policy for ${role.role}.` });
     },
   });
   return (
     <tr>
-      <td className="px-4 py-2 font-mono text-xs">
+      <td className={`${TD} font-mono text-xs`}>
         {role.role}
-        {!role.has_own_policy && <span className="ml-2 text-[11px] text-slate-400">(default)</span>}
+        {!role.has_own_policy && <span className="ml-2 font-sans text-neutral-400">uses the default</span>}
       </td>
-      <td className="px-4 py-2">
+      <td className={TD}>
         <input
           type="number"
           min={1}
           value={rows}
           onChange={(e) => setRows(Math.max(1, Number(e.target.value)))}
-          className="w-24 rounded-md border-0 px-2 py-1 text-sm ring-1 ring-inset ring-slate-300"
+          aria-label={`Row limit for ${role.role}`}
+          className="h-7 w-24 rounded-md border border-neutral-300 px-2 text-[13px] tabular-nums focus:border-neutral-500 focus:outline-none"
         />
       </td>
-      <td className="px-4 py-2">
-        <input type="checkbox" checked={ddl} onChange={(e) => setDdl(e.target.checked)} />
+      <td className={TD}>
+        <input type="checkbox" className="accent-neutral-900" checked={ddl} onChange={(e) => setDdl(e.target.checked)} aria-label={`Allow DDL for ${role.role}`} />
       </td>
-      <td className="px-4 py-2">
-        <input type="checkbox" checked={trunc} onChange={(e) => setTrunc(e.target.checked)} />
+      <td className={TD}>
+        <input type="checkbox" className="accent-neutral-900" checked={trunc} onChange={(e) => setTrunc(e.target.checked)} aria-label={`Allow TRUNCATE for ${role.role}`} />
       </td>
-      <td className="px-4 py-2 text-right">
-        <Button variant="primary" className="!py-1 text-xs" disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
+      <td className={`${TD} text-right`}>
+        <Button variant={dirty ? "primary" : "secondary"} disabled={!dirty || save.isPending} onClick={() => save.mutate()}>
           Save
         </Button>
-        {save.error && <div className="text-xs text-red-700">{(save.error as Error).message}</div>}
+        {save.error && <div className="mt-1 text-xs text-red-700">{(save.error as Error).message}</div>}
       </td>
     </tr>
   );
@@ -58,33 +59,34 @@ export function GuardrailsPage() {
     <>
       <PageHeader
         title="Guardrails"
-        subtitle="Agent roles (members of backtrack_agent) can't run DDL or TRUNCATE, and each UPDATE/DELETE is capped."
+        subtitle="Agent roles (members of backtrack_agent) can't run DDL or TRUNCATE, and each UPDATE or DELETE statement is capped."
       />
       {q.isLoading && <Spinner />}
       {q.error && <ErrorBox error={q.error} />}
       {g && (
-        <div className="space-y-6">
+        <div className="space-y-10">
           {!g.ddl_event_trigger && (
-            <div className="rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+            <p className="rounded-md border border-amber-300 px-3 py-2 text-[13px] text-amber-900">
               The DDL event trigger isn't installed (it needs a superuser). Privileges still stop agents from altering
               tables they don't own.
-            </div>
+            </p>
           )}
-          <Card>
-            <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+          <section>
+            <Label>Policies</Label>
+            <table className={TABLE}>
+              <thead>
                 <tr>
-                  <th className="px-4 py-2 font-medium">Agent role</th>
-                  <th className="px-4 py-2 font-medium">Max rows / statement</th>
-                  <th className="px-4 py-2 font-medium">Allow DDL</th>
-                  <th className="px-4 py-2 font-medium">Allow TRUNCATE</th>
-                  <th className="px-4 py-2" />
+                  <th className={TH}>Agent role</th>
+                  <th className={TH}>Max rows per statement</th>
+                  <th className={TH}>Allow DDL</th>
+                  <th className={TH}>Allow TRUNCATE</th>
+                  <th className={TH} />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody>
                 {defaults && (
                   <PolicyRow
-                    key={`backtrack_agent-${defaults.max_rows_per_statement}`}
+                    key={`backtrack_agent-${defaults.max_rows_per_statement}-${defaults.allow_ddl}-${defaults.allow_truncate}`}
                     role={{
                       role: "backtrack_agent",
                       max_rows: defaults.max_rows_per_statement,
@@ -99,38 +101,46 @@ export function GuardrailsPage() {
                 ))}
               </tbody>
             </table>
-            <p className="px-4 py-2 text-[11px] text-slate-400">
-              <Code>backtrack_agent</Code> is the default for every agent login without its own policy.
+            <p className="mt-2 text-xs text-neutral-500">
+              <Code>backtrack_agent</Code> is the default for every agent login without a policy of its own.
             </p>
-          </Card>
-          <div>
-            <h2 className="mb-2 text-sm font-semibold text-slate-800">Blocked attempts</h2>
+          </section>
+
+          <section>
+            <Label>Blocked statements</Label>
             {g.blocked_attempts.length === 0 ? (
               <Empty title="Nothing blocked yet.">
-                Agents using <Code>agent_session</Code> get their blocked statements logged here.
+                Agents that use <Code>agent_session</Code> have their blocked statements logged here.
               </Empty>
             ) : (
-              <div className="space-y-2">
-                {g.blocked_attempts.map((b) => (
-                  <Card key={b.id} className="border-l-4 border-l-red-500 px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                      <span className="font-mono text-slate-800">{b.db_role}</span>
-                      {b.actor && <span>as {b.actor}</span>}
-                      {b.session_id && (
-                        <span>
-                          session <span className="font-mono">{b.session_id}</span>
-                        </span>
-                      )}
-                      <span>{fmtTime(b.at)}</span>
-                      <span className="ml-auto font-mono">{b.sqlstate}</span>
-                    </div>
-                    <p className="mt-1 text-sm text-red-800">{b.message}</p>
-                    {b.statement && <pre className="mt-1 overflow-x-auto rounded bg-slate-50 px-2 py-1 font-mono text-xs">{b.statement}</pre>}
-                  </Card>
-                ))}
-              </div>
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    <th className={TH}>When</th>
+                    <th className={TH}>Role</th>
+                    <th className={TH}>Session</th>
+                    <th className={TH}>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {g.blocked_attempts.map((b) => (
+                    <tr key={b.id}>
+                      <td className={`${TD} whitespace-nowrap font-mono text-xs text-neutral-500`}>{fmtStamp(b.at)}</td>
+                      <td className={TD}>
+                        <span className="font-mono text-xs">{b.db_role}</span>
+                        {b.actor && <div className="text-xs text-neutral-500">as {b.actor}</div>}
+                      </td>
+                      <td className={`${TD} font-mono text-xs text-neutral-600`}>{b.session_id ?? "—"}</td>
+                      <td className={TD}>
+                        <p className="text-red-800">{b.message}</p>
+                        {b.statement && <p className="mt-0.5 font-mono text-xs text-neutral-600">{b.statement}</p>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
-          </div>
+          </section>
         </div>
       )}
     </>
