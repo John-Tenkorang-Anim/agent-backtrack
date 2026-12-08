@@ -36,7 +36,7 @@ CI runs all of this on every pull request.
 - **Tests:** don't weaken a test to make it pass. If a property test fails, fix the code or
   open an issue explaining why the property needs refining.
 
-`SPEC.md` describes the design in detail; `README.md` lists where v0 deliberately differs.
+`SPEC.md` describes the design in detail.
 
 ## Ask accuracy (optional)
 
