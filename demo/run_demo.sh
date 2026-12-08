@@ -28,8 +28,8 @@ echo "3/3 Alice edits one of the damaged orders"
 
 cat <<'EOF'
 
-Done. Start the app (two terminals):
-  uvicorn backtrack.api.main:app --reload
-  cd web && npm install && npm run dev
-Open http://localhost:5173
+Done.
+- Running with `docker compose up`: open http://localhost:8000
+- Running from source: start `uvicorn backtrack.api.main:app` and `cd web && npm run dev`,
+  then open http://localhost:5173
 EOF

@@ -17,5 +17,24 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
 
+  # The API with the web UI built in: http://localhost:8000 (set BACKTRACK_PORT to change).
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://backtrack_admin:backtrack@db:5432/shop
+      READER_DATABASE_URL: postgresql://backtrack_reader:reader@db:5432/shop
+      # Ask/Story model. Defaults to Ollama running on the host machine. (Deliberately not
+      # BACKTRACK_LLM_BASE_URL: compose would pick that up from .env, where it says localhost.)
+      BACKTRACK_LLM_BASE_URL: ${DOCKER_LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      BACKTRACK_LLM_MODEL: ${DOCKER_LLM_MODEL:-qwen2.5:7b-instruct}
+      BACKTRACK_LLM_API_KEY: ${DOCKER_LLM_API_KEY:-}
+    ports:
+      - "${BACKTRACK_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   pgdata:

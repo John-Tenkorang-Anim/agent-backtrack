@@ -1,5 +1,7 @@
 # Agent Backtrack
 
+[![CI](https://github.com/John-Tenkorang-Anim/agent-backtrack/actions/workflows/ci.yml/badge.svg)](https://github.com/John-Tenkorang-Anim/agent-backtrack/actions/workflows/ci.yml)
+
 **Ctrl+Z for Postgres and the AI agents touching it.**
 
 Agent Backtrack records every row change in your Postgres tables: who made it (human, app or
@@ -25,13 +27,28 @@ AI agents now get write access to real databases, and they fail in ways backups 
 
 ## Quickstart
 
+All you need is [Docker](https://www.docker.com/products/docker-desktop/):
+
 ```bash
-docker compose up -d db && pip install -e ".[dev]"   # Postgres 16 + the backend
-bash demo/run_demo.sh                                 # seed a shop, let a buggy agent loose
-uvicorn backtrack.api.main:app & (cd web && npm install && npm run dev)
+git clone https://github.com/John-Tenkorang-Anim/agent-backtrack && cd agent-backtrack
+docker compose up -d --build                    # Postgres 16 + the app
+docker compose exec app bash demo/run_demo.sh   # seed a shop, let a buggy agent loose
 ```
 
-Then open http://localhost:5173. The demo's `cleanup-agent`:
+Then open http://localhost:8000 (port taken? `BACKTRACK_PORT=8010 docker compose up -d`).
+For **Ask** and **Story**, run [Ollama](https://ollama.com) on your machine with
+`ollama pull qwen2.5:7b-instruct`, or point `DOCKER_LLM_BASE_URL`, `DOCKER_LLM_MODEL` and
+`DOCKER_LLM_API_KEY` at any OpenAI-compatible API. Everything else works without a model.
+
+From source instead (Python 3.12+, Node 22):
+
+```bash
+docker compose up -d db && pip install -e ".[dev]" && cp .env.example .env
+bash demo/run_demo.sh
+uvicorn backtrack.api.main:app & (cd web && npm install && npm run dev)   # UI on :5173
+```
+
+The demo's `cleanup-agent`:
 
 1. "deduplicates" customers by deleting everyone who shares a surname with an earlier customer.
    It batches the deletes to stay under the row limit, and they cascade into orders and items;
@@ -199,6 +216,12 @@ Without Docker, `scripts/local_pg.sh start` runs a local Postgres 16 cluster in 
 port 8000 is taken, run the API elsewhere and point the UI at it:
 `BACKTRACK_API=http://localhost:8010 npm run dev`.
 
+## Contributing
+
+Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Correctness of
+undo comes first: changes to the undo engine need tests, and the property tests in
+`tests/test_undo_property.py` must keep passing at full strength.
+
 ## Roadmap
 
 - Retention and partitioning for history, and archiving to object storage.
@@ -206,3 +229,7 @@ port 8000 is taken, run the API elsewhere and point the UI at it:
 - Per-agent approvals instead of hard blocks (Slack/GitHub "approve this DROP").
 - An LLM-assisted anomaly score on top of the rule-based flags.
 - An MCP server so agents can check their own history and undo their own mistakes.
+
+## License
+
+[MIT](LICENSE)
