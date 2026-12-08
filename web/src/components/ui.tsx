@@ -2,82 +2,81 @@ import type { ReactNode } from "react";
 import type { ActorKind, Flag, Json } from "../api";
 import { fmtValue } from "../format";
 
-export const KIND_STYLE: Record<ActorKind, string> = {
-  human: "bg-blue-50 text-blue-700 ring-blue-200",
-  app: "bg-slate-100 text-slate-700 ring-slate-300",
-  agent: "bg-violet-50 text-violet-700 ring-violet-200",
-  backtrack: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+// Actor kind is the one categorical color in the UI, shown as a small square next to a name.
+export const KIND_SWATCH: Record<ActorKind, string> = {
+  human: "bg-blue-600",
+  app: "bg-neutral-400",
+  agent: "bg-violet-600",
+  backtrack: "bg-emerald-600",
 };
 
-export const KIND_DOT: Record<ActorKind, string> = {
-  human: "bg-blue-500",
-  app: "bg-slate-500",
-  agent: "bg-violet-500",
-  backtrack: "bg-emerald-500",
-};
-
-const KIND_LABEL: Record<ActorKind, string> = {
+export const KIND_LABEL: Record<ActorKind, string> = {
   human: "human",
   app: "app",
-  agent: "AI agent",
+  agent: "agent",
   backtrack: "undo",
 };
 
+export function Swatch({ kind }: { kind: ActorKind }) {
+  return <span aria-hidden className={`inline-block size-2 shrink-0 rounded-[2px] ${KIND_SWATCH[kind]}`} />;
+}
+
 export function ActorChip({ actor, kind }: { actor: string; kind: ActorKind }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${KIND_STYLE[kind]}`}
-      title={`${actor} (${kind})`}
-    >
-      <span className={`h-1.5 w-1.5 rounded-full ${KIND_DOT[kind]}`} />
-      {actor}
-      <span className="opacity-60">· {KIND_LABEL[kind]}</span>
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap" title={`${actor} (${kind})`}>
+      <Swatch kind={kind} />
+      <span className="font-medium text-neutral-900">{actor}</span>
+      <span className="text-neutral-400">{KIND_LABEL[kind]}</span>
     </span>
   );
 }
 
-const FLAG_LABEL: Record<string, string> = {
-  mass_change: "Mass change",
-  mass_delete: "Mass delete",
-  zeroed_values: "Zeroed values",
-  many_tables: "Many tables",
-  agent_destructive_attempt: "Blocked attempt",
+export const FLAG_LABEL: Record<string, string> = {
+  mass_change: "mass change",
+  mass_delete: "mass delete",
+  zeroed_values: "zeroed values",
+  many_tables: "many tables",
+  agent_destructive_attempt: "blocked attempt",
 };
 
 export function FlagBadges({ flags }: { flags: Flag[] }) {
   if (!flags.length) return null;
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {flags.map((f) => (
-        <span
-          key={f.code}
-          title={f.reason}
-          className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-xs font-medium text-red-700 ring-1 ring-inset ring-red-200"
-        >
-          <span aria-hidden>⚑</span> {FLAG_LABEL[f.code] ?? f.code}
+    <span className="text-[13px] text-red-700">
+      {flags.map((f, i) => (
+        <span key={f.code} title={f.reason}>
+          {i > 0 && <span className="text-red-300"> · </span>}
+          {FLAG_LABEL[f.code] ?? f.code}
         </span>
       ))}
-    </div>
+    </span>
   );
 }
 
 export function OpCountsText({ insert, update, delete: del }: { insert: number; update: number; delete: number }) {
+  // Zero counts are dimmed so the eye goes to what actually happened.
+  const part = (n: number, sign: string, color: string) => (
+    <span className={n ? color : "text-neutral-300"}>
+      {sign}
+      {n}
+    </span>
+  );
   return (
-    <span className="font-mono text-xs tabular-nums">
-      <span className="text-emerald-700">+{insert}</span>{" "}
-      <span className="text-amber-700">~{update}</span>{" "}
-      <span className="text-red-700">−{del}</span>
+    <span className="inline-flex gap-2 font-mono text-xs tabular-nums">
+      {part(insert, "+", "text-emerald-700")}
+      {part(update, "~", "text-amber-700")}
+      {part(del, "−", "text-red-700")}
     </span>
   );
 }
 
 type Variant = "primary" | "secondary" | "danger" | "ghost" | "success";
 const VARIANT: Record<Variant, string> = {
-  primary: "bg-slate-900 text-white hover:bg-slate-700 disabled:bg-slate-400",
-  secondary: "bg-white text-slate-800 ring-1 ring-inset ring-slate-300 hover:bg-slate-50 disabled:text-slate-400",
-  danger: "bg-red-600 text-white hover:bg-red-500 disabled:bg-red-300",
-  success: "bg-emerald-600 text-white hover:bg-emerald-500 disabled:bg-emerald-300",
-  ghost: "text-slate-600 hover:bg-slate-100 disabled:text-slate-300",
+  primary: "border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-700 disabled:border-neutral-300 disabled:bg-neutral-300",
+  success: "border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-700 disabled:border-neutral-300 disabled:bg-neutral-300",
+  secondary: "border-neutral-300 bg-white text-neutral-800 hover:bg-neutral-50 disabled:text-neutral-400",
+  danger: "border-red-700 bg-red-700 text-white hover:bg-red-600 disabled:opacity-50",
+  ghost: "border-transparent text-neutral-600 hover:bg-neutral-100 disabled:text-neutral-300",
 };
 
 export function Button({
@@ -89,7 +88,7 @@ export function Button({
   return (
     <button
       type="button"
-      className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
+      className={`inline-flex h-7 items-center justify-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[13px] font-medium disabled:cursor-not-allowed ${VARIANT[variant]} ${className}`}
       {...props}
     >
       {children}
@@ -98,59 +97,57 @@ export function Button({
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-xl bg-white shadow-sm ring-1 ring-slate-200 ${className}`}>{children}</div>;
+  return <div className={`rounded-md border border-neutral-200 bg-white ${className}`}>{children}</div>;
 }
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+        <h1 className="text-lg font-semibold tracking-tight text-neutral-900">{title}</h1>
+        {subtitle && <p className="mt-0.5 max-w-2xl text-[13px] text-neutral-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
+// A small heading for a section within a page.
+export function Label({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <h2 className={`mb-2 text-[13px] font-medium text-neutral-500 ${className}`}>{children}</h2>;
+}
+
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
-    <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-      <p className="font-medium text-slate-800">{title}</p>
-      {children && <div className="mx-auto mt-2 max-w-md text-sm text-slate-500">{children}</div>}
+    <div className="rounded-md border border-neutral-200 px-5 py-8 text-[13px]">
+      <p className="font-medium text-neutral-900">{title}</p>
+      {children && <div className="mt-1 max-w-xl text-neutral-500">{children}</div>}
     </div>
   );
 }
 
 export function Spinner({ label = "Loading…" }: { label?: string }) {
-  return (
-    <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
-      <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-      {label}
-    </div>
-  );
+  return <p className="py-6 text-[13px] text-neutral-500">{label}</p>;
 }
 
 export function ErrorBox({ error }: { error: unknown }) {
   const message = error instanceof Error ? error.message : String(error);
   return (
-    <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-red-200">
-      {message}
-    </div>
+    <div className="rounded-md border border-red-200 bg-red-50/60 px-3 py-2 text-[13px] text-red-800">{message}</div>
   );
 }
 
 export function Code({ children }: { children: ReactNode }) {
-  return <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[0.85em] text-slate-800">{children}</code>;
+  return <code className="rounded-sm bg-neutral-100 px-1 py-px font-mono text-[0.9em] text-neutral-800">{children}</code>;
 }
 
 export function Value({ v, muted = false }: { v: Json | undefined; muted?: boolean }) {
   if (v === null || v === undefined) {
-    return <span className="font-mono text-xs italic text-slate-400">NULL</span>;
+    return <span className="font-mono text-xs text-neutral-400">null</span>;
   }
   const text = fmtValue(v);
   return (
-    <span className={`break-all font-mono text-xs ${muted ? "text-slate-500" : "text-slate-800"}`} title={text}>
+    <span className={`break-all font-mono text-xs ${muted ? "text-neutral-400" : "text-neutral-900"}`} title={text}>
       {text.length > 120 ? `${text.slice(0, 120)}…` : text}
     </span>
   );
@@ -158,21 +155,33 @@ export function Value({ v, muted = false }: { v: Json | undefined; muted?: boole
 
 export function CopyButton({ text }: { text: string }) {
   return (
-    <Button variant="ghost" className="!px-2 !py-1 text-xs" onClick={() => void navigator.clipboard.writeText(text)}>
+    <button
+      type="button"
+      className="text-xs text-neutral-500 hover:text-neutral-900"
+      onClick={() => void navigator.clipboard.writeText(text)}
+    >
       Copy
-    </Button>
+    </button>
   );
 }
 
 export function CodeBlock({ code }: { code: string }) {
   return (
-    <div className="relative">
-      <div className="absolute right-2 top-2">
+    <div className="rounded-md border border-neutral-200 bg-neutral-50">
+      <div className="flex justify-end border-b border-neutral-200 px-3 py-1">
         <CopyButton text={code} />
       </div>
-      <pre className="max-h-80 overflow-auto rounded-lg bg-slate-900 p-4 pr-16 font-mono text-xs leading-relaxed text-slate-100">
-        {code}
-      </pre>
+      <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-neutral-800">{code}</pre>
     </div>
   );
+}
+
+// Shared table styling: flat, hairline rows, small column labels.
+export const TABLE = "w-full border-collapse text-left text-[13px]";
+export const TH = "border-b border-neutral-200 px-3 py-2 text-xs font-medium text-neutral-500";
+export const TD = "border-b border-neutral-100 px-3 py-2 align-top";
+
+// Plain-English text written for people (Story, Ask answers) is set in a serif.
+export function Prose({ children }: { children: ReactNode }) {
+  return <p className="max-w-3xl whitespace-pre-line font-serif text-[15px] leading-relaxed text-neutral-900">{children}</p>;
 }

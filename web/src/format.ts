@@ -9,7 +9,17 @@ export function fmtTime(iso: string | null | undefined): string {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
+    hour12: false,
   });
+}
+
+// Compact, log-style timestamp for dense lists: "Dec 7 17:29:12" (24-hour).
+export function fmtStamp(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  const date = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const time = d.toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return `${date} ${time}`;
 }
 
 export function timeAgo(iso: string | null | undefined): string {

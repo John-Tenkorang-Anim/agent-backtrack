@@ -1,43 +1,46 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type TableInfo } from "../api";
-import { Button, Card, Code, Empty, ErrorBox, PageHeader, Spinner } from "../components/ui";
-import { fmtTime } from "../format";
+import { Button, Code, Empty, ErrorBox, Label, PageHeader, Spinner, TABLE, TD } from "../components/ui";
+import { fmtStamp } from "../format";
 import { useUI } from "../ui-context";
 
 function TableList({ title, rows, action }: { title: string; rows: TableInfo[]; action?: (t: TableInfo) => React.ReactNode }) {
   return (
-    <div>
-      <h2 className="mb-2 text-sm font-semibold text-slate-800">
-        {title} <span className="font-normal text-slate-400">({rows.length})</span>
-      </h2>
-      <Card>
-        <table className="w-full text-left text-sm">
-          <tbody className="divide-y divide-slate-100">
+    <section>
+      <Label>
+        {title} <span className="font-normal text-neutral-400">{rows.length}</span>
+      </Label>
+      {rows.length === 0 ? (
+        <p className="border-t border-neutral-200 py-2 text-[13px] text-neutral-400">None</p>
+      ) : (
+        <table className={TABLE}>
+          <tbody className="border-t border-neutral-200">
             {rows.map((t) => (
               <tr key={`${t.schema_name}.${t.table_name}`}>
-                <td className="px-4 py-2 font-mono text-xs">
+                <td className={`${TD} w-1/4 font-mono text-xs`}>
                   {t.schema_name}.{t.table_name}
                 </td>
-                <td className="px-4 py-2 text-xs text-slate-500">
-                  {t.pk_cols.length ? `PK (${t.pk_cols.join(", ")})` : <span className="text-red-600">{t.reason}</span>}
+                <td className={`${TD} text-xs text-neutral-500`}>
+                  {t.pk_cols.length ? (
+                    <>
+                      primary key <span className="font-mono text-neutral-700">{t.pk_cols.join(", ")}</span>
+                    </>
+                  ) : (
+                    <span className="text-red-700">{t.reason}</span>
+                  )}
                 </td>
-                <td className="px-4 py-2 text-xs text-slate-500">~{t.row_estimate.toLocaleString()} rows</td>
-                <td className="px-4 py-2 text-xs text-slate-500">
-                  {t.changes !== undefined && `${t.changes.toLocaleString()} changes`}
-                  {t.last_change && ` · last ${fmtTime(t.last_change)}`}
+                <td className={`${TD} text-xs tabular-nums text-neutral-500`}>~{t.row_estimate.toLocaleString()} rows</td>
+                <td className={`${TD} text-xs text-neutral-500`}>
+                  {t.changes !== undefined && `${t.changes.toLocaleString()} changes captured`}
+                  {t.last_change && `, last ${fmtStamp(t.last_change)}`}
                 </td>
-                <td className="px-4 py-2 text-right">{action?.(t)}</td>
+                <td className={`${TD} text-right`}>{action?.(t)}</td>
               </tr>
             ))}
-            {rows.length === 0 && (
-              <tr>
-                <td className="px-4 py-4 text-center text-xs text-slate-400">None</td>
-              </tr>
-            )}
           </tbody>
         </table>
-      </Card>
-    </div>
+      )}
+    </section>
   );
 }
 
@@ -56,7 +59,7 @@ export function TablesPage() {
   const t = q.data;
   return (
     <>
-      <PageHeader title="Tables" subtitle="Tracked tables have capture and guardrail triggers. Tables need a primary key to be tracked." />
+      <PageHeader title="Tables" subtitle="Tracked tables have the capture and guardrail triggers installed. A table needs a primary key to be tracked." />
       {q.isLoading && <Spinner />}
       {q.error && <ErrorBox error={q.error} />}
       {track.error && <ErrorBox error={track.error} />}
@@ -66,13 +69,13 @@ export function TablesPage() {
         </Empty>
       )}
       {t && (
-        <div className="space-y-6">
+        <div className="space-y-8">
           <TableList title="Tracked" rows={t.tracked} />
           <TableList
             title="Not tracked"
             rows={t.untracked}
             action={(row) => (
-              <Button className="!py-1 text-xs" disabled={track.isPending} onClick={() => track.mutate(row)}>
+              <Button disabled={track.isPending} onClick={() => track.mutate(row)}>
                 Track
               </Button>
             )}
