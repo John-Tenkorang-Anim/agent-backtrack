@@ -1,0 +1,14 @@
+.git
+.env
+.venv
+.pgdata
+.hypothesis
+.pytest_cache
+.mypy_cache
+.ruff_cache
+**/__pycache__
+*.egg-info
+web/node_modules
+web/dist
+web/*.tsbuildinfo
+docs
