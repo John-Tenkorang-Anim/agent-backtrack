@@ -89,6 +89,28 @@ def _changes(conn: Conn, where: sql.Composable, params: list[Any]) -> list[Chang
         return [Change(**r) for r in cur.fetchall()]
 
 
+def _ddl_warning(conn: Conn, selector: Selector) -> str | None:
+    """Undo restores rows only. Say so when the selected transactions also changed the schema."""
+    params: list[Any]
+    if selector.txids is not None:
+        where, params = sql.SQL("txid = any(%s)"), [selector.txids]
+    elif selector.session_id is not None:
+        where, params = sql.SQL("session_id = %s"), [selector.session_id]
+    else:
+        return None
+    query = sql.SQL(
+        "select count(*), min(command_tag || ' ' || coalesce(object_identity, ''))"
+        " from backtrack.ddl_log where {}"
+    ).format(where)
+    row = conn.execute(query, params).fetchone()
+    if not row or not row[0]:
+        return None
+    return (
+        f"This selection also made {row[0]} schema change(s), e.g. {row[1].strip()}."
+        " Undo restores rows only; it does not reverse schema changes."
+    )
+
+
 def resolve_selector(conn: Conn, selector: Selector) -> list[Change]:
     """The change set S, ordered by id (SPEC 8.1)."""
     if selector.txids is not None:
@@ -518,6 +540,9 @@ def preview(
         warnings = sorted({w for p in comp.plans for w in p.warnings})
         if not comp.selected:
             warnings.insert(0, "No captured changes match this selector.")
+        ddl = _ddl_warning(conn, selector)
+        if ddl:
+            warnings.append(ddl)
         result = UndoPreview(
             selector=selector,
             change_count=len(comp.selected),

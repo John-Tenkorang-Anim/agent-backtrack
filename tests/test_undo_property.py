@@ -153,7 +153,8 @@ class World:
 
     def reset(self) -> None:
         self.admin.execute(
-            "truncate parent, child, tag, backtrack.changes, backtrack.undos restart identity"
+            "truncate parent, child, tag, backtrack.changes, backtrack.undos, backtrack.ddl_log"
+            " restart identity"
         )
 
     def run_tx(self, conn: psycopg.Connection[Any], ops: list[Op]) -> list[bool]:

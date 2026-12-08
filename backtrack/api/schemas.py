@@ -30,6 +30,8 @@ class Transaction(BaseModel):
     db_role: str
     counts: OpCounts
     change_count: int
+    ddl_count: int = 0  # schema changes (DDL log entries) in the transaction
+    truncated: int = 0  # rows recorded from a TRUNCATE
     tables: list[str]
     flags: list[Flag]
     first_change_id: int
@@ -64,11 +66,28 @@ class ChangeOut(BaseModel):
     old_row: dict[str, Any] | None
     new_row: dict[str, Any] | None
     changed_cols: list[str] | None
+    via: str | None = None  # 'TRUNCATE' for rows recorded by a TRUNCATE
     diff: list[FieldDiff]
+
+
+class DdlEntry(BaseModel):
+    id: int
+    txid: int
+    at: datetime
+    db_role: str
+    actor: str
+    actor_kind: str
+    session_id: str | None
+    command_tag: str
+    object_type: str | None
+    schema_name: str | None
+    object_identity: str | None
+    statement: str | None
 
 
 class TransactionDetail(Transaction):
     changes: list[ChangeOut]
+    ddl: list[DdlEntry] = Field(default_factory=list)
 
 
 class SessionOut(BaseModel):
@@ -136,12 +155,18 @@ class PolicyUpdate(BaseModel):
     allow_truncate: bool = False
 
 
+class PruneRequest(BaseModel):
+    older_than: str = Field(..., description="An age such as 30d, 12h or 2w", examples=["30d"])
+    dry_run: bool = True
+
+
 class Health(BaseModel):
     ok: bool
     database: bool
     installed: bool
     tracked_tables: int = 0
     ddl_event_trigger: bool = False
+    ddl_log: bool = False
     server_version: str | None = None
     llm: dict[str, str] = Field(default_factory=dict)
     error: str | None = None

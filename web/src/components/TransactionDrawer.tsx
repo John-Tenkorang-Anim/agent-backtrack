@@ -90,6 +90,11 @@ export function TransactionDrawer({ txid, onClose }: { txid: number; onClose: ()
                 <Meta label="Rows">
                   <OpCountsText {...tx.counts} />
                 </Meta>
+                {tx.ddl.length > 0 && (
+                  <Meta label="Schema">
+                    {plural(tx.ddl.length, "change")}, recorded only: undo restores rows, not the schema
+                  </Meta>
+                )}
                 {tx.flags.length > 0 && (
                   <Meta label="Flags">
                     <ul className="space-y-0.5 text-red-700">
@@ -104,12 +109,14 @@ export function TransactionDrawer({ txid, onClose }: { txid: number; onClose: ()
                 )}
               </dl>
               <div className="mt-4 flex flex-wrap gap-2">
-                <Button
-                  variant="primary"
-                  onClick={() => ui.openUndo({ selector: { txids: [tx.txid] }, title: `transaction ${tx.txid}` })}
-                >
-                  Undo this transaction
-                </Button>
+                {tx.change_count > 0 && (
+                  <Button
+                    variant="primary"
+                    onClick={() => ui.openUndo({ selector: { txids: [tx.txid] }, title: `transaction ${tx.txid}` })}
+                  >
+                    Undo this transaction
+                  </Button>
+                )}
                 {tx.session_id && (
                   <Button
                     onClick={() =>
@@ -122,9 +129,27 @@ export function TransactionDrawer({ txid, onClose }: { txid: number; onClose: ()
               </div>
             </div>
             <div className="flex-1 overflow-y-auto">
-              <p className="px-5 pb-1.5 pt-3 text-xs text-neutral-500">
-                {plural(tx.changes.length, "change")} in {plural(tx.tables.length, "table")}
-              </p>
+              {tx.ddl.length > 0 && (
+                <>
+                  <p className="px-5 pb-1.5 pt-3 text-xs text-neutral-500">Schema changes</p>
+                  <ul className="border-t border-neutral-100">
+                    {tx.ddl.map((d) => (
+                      <li key={d.id} className="border-b border-neutral-100 px-5 py-2 text-[13px]">
+                        <span className="font-medium">{d.command_tag}</span>{" "}
+                        <span className="font-mono text-xs text-neutral-600">{d.object_identity}</span>
+                        {d.statement && (
+                          <pre className="mt-1 whitespace-pre-wrap break-all font-mono text-xs text-neutral-500">{d.statement}</pre>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {tx.changes.length > 0 && (
+                <p className="px-5 pb-1.5 pt-3 text-xs text-neutral-500">
+                  {plural(tx.changes.length, "change")} in {plural(tx.tables.length, "table")}
+                </p>
+              )}
               <ul className="border-t border-neutral-100">
                 {tx.changes.map((c) => (
                   <ChangeRow key={c.id} change={c} />

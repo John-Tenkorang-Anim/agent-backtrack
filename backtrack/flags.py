@@ -8,15 +8,18 @@ carries a one-line reason, shown on the timeline (flagged transactions are red).
 - zeroed_values: >= 10 numeric values set from non-zero to 0 or NULL
 - many_tables: > 5 tables
 - agent_destructive_attempt: the SDK recorded a blocked attempt in this session
+- truncate: a TRUNCATE was recorded (every row as a delete)
+- agent_schema_change: an agent ran DDL (only possible when its policy allows DDL)
 """
 
 from __future__ import annotations
 
 from typing import LiteralString
 
-# Expects a CTE named `tx` with one row per transaction: txid, actor, session_id, n, deletes,
-# n_tables. Adds `flags` (a jsonb array of {code, reason}). `%` is doubled because the CTE is
-# always executed with bind parameters (psycopg would read `%s` in a literal as a placeholder).
+# Expects a CTE named `tx` with one row per transaction: txid, actor, actor_kind, session_id, n,
+# deletes, ddl, truncated, n_tables. Adds `flags` (a jsonb array of {code, reason}). `%` is
+# doubled because the CTE is always executed with bind parameters (psycopg would read `%s` in a
+# literal as a placeholder).
 FLAGS_CTE: LiteralString = """
 actor_tx as (
   select (array_agg(actor order by id))[1] as actor, txid, count(*) as n
@@ -58,6 +61,11 @@ flagged as (
                      'reason', format('%%s numeric values set from non-zero to 0 or NULL', z.zeroed)) end),
              (case when tx.n_tables > 5 then jsonb_build_object('code', 'many_tables', 'reason',
                      format('touched %%s tables in one transaction (threshold 5)', tx.n_tables)) end),
+             (case when tx.truncated > 0 then jsonb_build_object('code', 'truncate', 'reason',
+                     format('TRUNCATE: %%s rows recorded as deletes', tx.truncated)) end),
+             (case when tx.ddl > 0 and tx.actor_kind = 'agent' then jsonb_build_object('code',
+                     'agent_schema_change', 'reason',
+                     format('agent ran %%s schema change(s)', tx.ddl)) end),
              (case when b.attempts > 0 then jsonb_build_object('code', 'agent_destructive_attempt',
                      'reason', format('%%s blocked attempt(s) in this session, e.g. "%%s"', b.attempts,
                                       b.last_message)) end)

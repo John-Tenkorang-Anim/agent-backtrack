@@ -34,6 +34,8 @@ def install(conn: psycopg.Connection[Any], reader_dsn: str | None = None) -> lis
     try:
         for path in sql_files():
             with conn.transaction():
+                # The DDL log (sql/005) skips Backtrack's own install, like track_table's DDL.
+                conn.execute("select set_config('backtrack.internal', 'on', true)")
                 conn.execute(path.read_text())  # trusted, static file
         _set_reader_password(conn, reader_dsn or get_settings().reader_database_url)
     finally:
@@ -59,7 +61,7 @@ def is_installed(conn: psycopg.Connection[Any]) -> bool:
 
 
 def track_schema(conn: psycopg.Connection[Any], schema: str) -> list[str]:
-    """Track all tables with a primary key in `schema`; return the skipped (no-PK) tables."""
+    """Track all tables with a row key in `schema`; return the skipped tables (no usable key)."""
     with conn.transaction():
         row = conn.execute("select backtrack.track_schema(%s)", [schema]).fetchone()
     return list(row[0]) if row and row[0] else []

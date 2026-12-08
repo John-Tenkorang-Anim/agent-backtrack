@@ -23,7 +23,14 @@ function TableList({ title, rows, action }: { title: string; rows: TableInfo[]; 
                 <td className={`${TD} text-xs text-neutral-500`}>
                   {t.pk_cols.length ? (
                     <>
-                      primary key <span className="font-mono text-neutral-700">{t.pk_cols.join(", ")}</span>
+                      {t.key_index ? (
+                        <>
+                          unique index <span className="font-mono text-neutral-700">{t.key_index}</span> on{" "}
+                        </>
+                      ) : (
+                        "primary key "
+                      )}
+                      <span className="font-mono text-neutral-700">{t.pk_cols.join(", ")}</span>
                     </>
                   ) : (
                     <span className="text-red-700">{t.reason}</span>
@@ -59,7 +66,7 @@ export function TablesPage() {
   const t = q.data;
   return (
     <>
-      <PageHeader title="Tables" subtitle="Tracked tables have the capture and guardrail triggers installed. A table needs a primary key to be tracked." />
+      <PageHeader title="Tables" subtitle="Tracked tables have the capture and guardrail triggers installed. A table needs a primary key, or a unique index on NOT NULL columns, to be tracked." />
       {q.isLoading && <Spinner />}
       {q.error && <ErrorBox error={q.error} />}
       {track.error && <ErrorBox error={track.error} />}
@@ -80,7 +87,7 @@ export function TablesPage() {
               </Button>
             )}
           />
-          <TableList title="Skipped (no primary key)" rows={t.skipped} />
+          <TableList title="Skipped (no usable key)" rows={t.skipped} />
         </div>
       )}
     </>

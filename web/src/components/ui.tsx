@@ -37,6 +37,8 @@ export const FLAG_LABEL: Record<string, string> = {
   zeroed_values: "zeroed values",
   many_tables: "many tables",
   agent_destructive_attempt: "blocked attempt",
+  truncate: "truncate",
+  agent_schema_change: "agent schema change",
 };
 
 export function FlagBadges({ flags }: { flags: Flag[] }) {

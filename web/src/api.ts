@@ -25,6 +25,8 @@ export interface Transaction {
   db_role: string;
   counts: OpCounts;
   change_count: number;
+  ddl_count: number; // schema changes (DDL log entries)
+  truncated: number; // rows recorded from a TRUNCATE
   tables: string[];
   flags: Flag[];
   first_change_id: number;
@@ -59,11 +61,28 @@ export interface Change {
   old_row: Row | null;
   new_row: Row | null;
   changed_cols: string[] | null;
+  via: "TRUNCATE" | null;
   diff: FieldDiff[];
+}
+
+export interface DdlEntry {
+  id: number;
+  txid: number;
+  at: string;
+  db_role: string;
+  actor: string;
+  actor_kind: ActorKind;
+  session_id: string | null;
+  command_tag: string;
+  object_type: string | null;
+  schema_name: string | null;
+  object_identity: string | null;
+  statement: string | null;
 }
 
 export interface TransactionDetail extends Transaction {
   changes: Change[];
+  ddl: DdlEntry[];
 }
 
 export interface Session {
@@ -242,6 +261,7 @@ export interface TableInfo {
   schema_name: string;
   table_name: string;
   pk_cols: string[];
+  key_index: string | null; // set when the row key is a unique index, not the primary key
   columns: string[];
   row_estimate: number;
   changes?: number;
@@ -273,6 +293,7 @@ export interface Health {
   installed: boolean;
   tracked_tables: number;
   ddl_event_trigger: boolean;
+  ddl_log: boolean;
   server_version: string | null;
   llm: { base_url?: string; model?: string };
   error: string | null;

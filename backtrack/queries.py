@@ -17,7 +17,9 @@ from backtrack.undo.planner import dumps_exact
 
 Conn = psycopg.Connection[Any]
 
-# One row per transaction. {where} filters changes, {having} filters transactions.
+# One row per transaction, over row changes and DDL log entries together (DDL ids come from the
+# same sequence, so last_change_id still orders and pages the timeline). {where} filters
+# events, {having} filters transactions. Row counts (n, inserts, ...) count row changes only.
 _TX_CTE = """
 tx as (
   select c.txid,
@@ -29,13 +31,23 @@ tx as (
          (array_agg(c.actor_kind order by c.id))[1] as actor_kind,
          (array_agg(c.session_id order by c.id))[1] as session_id,
          (array_agg(c.db_role order by c.id))[1] as db_role,
-         count(*) as n,
+         count(*) filter (where c.op <> 'DDL') as n,
          count(*) filter (where c.op = 'INSERT') as inserts,
          count(*) filter (where c.op = 'UPDATE') as updates,
          count(*) filter (where c.op = 'DELETE') as deletes,
-         count(distinct (c.schema_name, c.table_name)) as n_tables,
-         array_agg(distinct c.schema_name || '.' || c.table_name) as tables
-    from backtrack.changes c
+         count(*) filter (where c.op = 'DDL') as ddl,
+         count(*) filter (where c.via = 'TRUNCATE') as truncated,
+         count(distinct (c.schema_name, c.table_name)) filter (where c.table_name is not null)
+           as n_tables,
+         coalesce(array_agg(distinct c.schema_name || '.' || c.table_name)
+                    filter (where c.table_name is not null), '{{}}') as tables
+    from (select id, txid, tx_started_at, changed_at, actor, actor_kind, session_id, db_role,
+                 op, via, schema_name, table_name
+            from backtrack.changes
+          union all
+          select id, txid, tx_started_at, at, actor, actor_kind, session_id, db_role,
+                 'DDL', null, schema_name, null
+            from backtrack.ddl_log) c
    where {where}
    group by c.txid
   having {having}
@@ -54,6 +66,8 @@ def _tx_json(r: dict[str, Any]) -> dict[str, Any]:
         "db_role": r["db_role"],
         "counts": {"insert": r["inserts"], "update": r["updates"], "delete": r["deletes"]},
         "change_count": r["n"],
+        "ddl_count": r["ddl"],
+        "truncated": r["truncated"],
         "tables": sorted(r["tables"]),
         "flags": r["flags"],
         "first_change_id": r["first_change_id"],
@@ -154,6 +168,7 @@ def _change_json(r: dict[str, Any]) -> dict[str, Any]:
         "old_row": r["old_row"],
         "new_row": r["new_row"],
         "changed_cols": r["changed_cols"],
+        "via": r.get("via"),
         "diff": field_diff(r["op"], r["old_row"], r["new_row"]),
     }
 
@@ -169,7 +184,20 @@ def transaction(conn: Conn, txid: int) -> dict[str, Any] | None:
     changes = fetch_all(conn, "select * from backtrack.changes where txid = %s order by id", [txid])
     out = _tx_json(rows[0])
     out["changes"] = [_change_json(c) for c in changes]
+    out["ddl"] = ddl_entries(conn, txid=txid)
     return out
+
+
+def ddl_entries(conn: Conn, *, txid: int | None = None, limit: int = 200) -> list[dict[str, Any]]:
+    """Schema changes from the DDL log, newest first (or all of one transaction, in order)."""
+    return fetch_all(
+        conn,
+        "select id, txid, at, db_role, actor, actor_kind, session_id, command_tag, object_type,"
+        " schema_name, object_identity, statement from backtrack.ddl_log"
+        " where %(txid)s::bigint is null or txid = %(txid)s"
+        " order by case when %(txid)s::bigint is null then -id else id end limit %(limit)s",
+        {"txid": txid, "limit": limit},
+    )
 
 
 def sessions(conn: Conn, limit: int = 200) -> list[dict[str, Any]]:
@@ -329,6 +357,7 @@ def tables(conn: Conn) -> dict[str, Any]:
             "schema_name": t.schema,
             "table_name": t.name,
             "pk_cols": list(t.pk_cols),
+            "key_index": t.key_index,
             "columns": [c.name for c in t.columns],
             "row_estimate": estimates.get((t.schema, t.name), 0),
         }
@@ -340,7 +369,7 @@ def tables(conn: Conn) -> dict[str, Any]:
         elif t.pk_cols:
             trackable.append(item)
         else:
-            item["reason"] = "no primary key"
+            item["reason"] = "no primary key or usable unique index"
             skipped.append(item)
     return {"tracked": tracked, "untracked": trackable, "skipped": skipped}
 

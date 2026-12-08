@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import getpass
 import json
+from datetime import UTC
 
 import typer
 
 from backtrack import install as inst
-from backtrack import queries
+from backtrack import queries, retention
 from backtrack.db import connect_admin
 from backtrack.undo import ApplyRequest, Selector, UndoError
 from backtrack.undo import apply as undo_apply
@@ -36,7 +37,7 @@ def track(
     schema: str = typer.Option("public", help="Schema whose tables to track"),
     table: str | None = typer.Option(None, help="Track only this table"),
 ) -> None:
-    """Attach capture (and guardrail) triggers to tables with a primary key."""
+    """Attach capture (and guardrail) triggers to tables with a primary key or unique index."""
     with connect_admin() as conn:
         if table:
             inst.track_table(conn, schema, table)
@@ -45,7 +46,7 @@ def track(
         skipped = inst.track_schema(conn, schema)
     typer.secho(f"Tracking schema {schema}.", fg="green")
     for s in skipped:
-        typer.secho(f"skipped {s}: no primary key", fg="yellow")
+        typer.secho(f"skipped {s}: no primary key or usable unique index", fg="yellow")
 
 
 STATUS_COLOR = {"ok": "green", "conflict": "yellow", "unsupported": "red"}
@@ -220,6 +221,33 @@ def undo(
     for s in result.skipped:
         typer.echo(f"  skipped {s.row_id}: {s.reason}")
     typer.echo(f"To undo this undo: backtrack undo --session {result.session_id} --apply")
+
+
+@app.command()
+def prune(
+    older_than: str = typer.Option(..., "--older-than", help="Age to keep, e.g. 30d, 12h, 2w"),
+    yes: bool = typer.Option(False, "--yes", help="Delete (default: report what would go)"),
+) -> None:
+    """Delete history older than an age. Sessions that continue past it are kept whole."""
+    try:
+        age = retention.parse_age(older_than)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    with connect_admin(autocommit=True) as conn:
+        r = retention.prune(conn, age, dry_run=not yes)
+    verb = "Deleted" if yes else "Would delete"
+    typer.secho(
+        f"{verb} {r.changes} changes ({r.transactions} transactions, {r.sessions} sessions),"
+        f" {r.ddl_entries} DDL log entries and {r.blocked_attempts} blocked attempts"
+        f" from before {r.cutoff.astimezone(UTC):%Y-%m-%d %H:%M} UTC.",
+        bold=True,
+    )
+    for s in r.kept_older_sessions:
+        typer.echo(
+            f"  kept older session {s}: it continues past the cutoff or overlaps one that does"
+        )
+    if not yes:
+        typer.echo("Dry run. Re-run with --yes to delete.")
 
 
 if __name__ == "__main__":
