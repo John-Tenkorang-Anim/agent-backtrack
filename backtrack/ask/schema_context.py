@@ -30,6 +30,7 @@ Table backtrack.changes: one row per captured INSERT/UPDATE/DELETE on a tracked 
   old_row jsonb        -- full row before the change (null for INSERT)
   new_row jsonb        -- full row after the change (null for DELETE)
   changed_cols text[]  -- columns an UPDATE changed, e.g. '{status,total}'
+  via text             -- 'TRUNCATE' when the DELETE was recorded from a TRUNCATE, else null
 
 Table backtrack.undos: undo operations.
   id uuid, selector jsonb (e.g. '{"session_id": "cleanup-2026-12-06"}'), resolutions jsonb,

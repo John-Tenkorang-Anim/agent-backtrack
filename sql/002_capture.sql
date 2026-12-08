@@ -91,7 +91,8 @@ begin
   return null;
 end $$;
 
--- Primary key columns of a table, in key order (null if it has none).
+-- Primary key columns of a table, in key order (null if it has none). Capture and undo use
+-- key_columns below, which falls back to a unique index.
 create or replace function backtrack.pk_columns(target regclass) returns text[]
 language sql stable
 set search_path = pg_catalog
@@ -100,8 +101,96 @@ as $$
     from pg_index i
    cross join lateral unnest(i.indkey::int2[]) with ordinality as k(attnum, ord)
     join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
-   where i.indrelid = target and i.indisprimary
+   where i.indrelid = target and i.indisprimary and k.ord <= i.indnkeyatts
 $$;
+
+-- The index that identifies a table's rows for capture and undo: the primary key, or else a
+-- UNIQUE index whose key columns are all NOT NULL (so no two rows can share a key). Partial,
+-- expression and not-yet-valid indexes don't qualify: they don't cover every row. A deferrable
+-- unique index doesn't either, because rows may share a key mid-transaction. Among several, the
+-- one with the fewest columns wins, then the name, so the choice is stable. Null: no usable key.
+create or replace function backtrack.key_index(target regclass) returns regclass
+language sql stable
+set search_path = pg_catalog
+as $$
+  select i.indexrelid::regclass
+    from pg_index i join pg_class ic on ic.oid = i.indexrelid
+   where i.indrelid = target
+     and (i.indisprimary
+          or (i.indisunique and i.indimmediate and i.indisvalid
+              and i.indpred is null and i.indexprs is null
+              and not exists (
+                select 1 from unnest(i.indkey::int2[]) with ordinality k(attnum, ord)
+                  join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+                 where k.ord <= i.indnkeyatts and not a.attnotnull)))
+   order by i.indisprimary desc, i.indnkeyatts, ic.relname
+   limit 1
+$$;
+
+-- Columns of the row key (see key_index), in index order; null if the table has none.
+-- INCLUDE columns are not part of the key.
+create or replace function backtrack.key_columns(target regclass) returns text[]
+language sql stable
+set search_path = pg_catalog
+as $$
+  select array_agg(a.attname::text order by k.ord)
+    from pg_index i
+   cross join lateral unnest(i.indkey::int2[]) with ordinality as k(attnum, ord)
+    join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+   where i.indexrelid = backtrack.key_index(target) and k.ord <= i.indnkeyatts
+$$;
+
+-- TRUNCATE fires no row triggers, so a statement-level BEFORE TRUNCATE trigger records every
+-- row as a DELETE (via = 'TRUNCATE') while the rows still exist. Undo then re-inserts them like
+-- any other deleted rows. It costs one history row per truncated row. Agents without
+-- allow_truncate never get here: backtrack_guard_truncate fires first (same-event triggers fire
+-- in name order) and raises. TRUNCATE ... CASCADE fires this for every truncated table.
+create or replace function backtrack.capture_truncate() returns trigger
+language plpgsql
+security definer
+set search_path = pg_catalog, backtrack
+set timezone = 'UTC'
+set intervalstyle = 'postgres'
+set extra_float_digits = 3
+set bytea_output = 'hex'
+as $$
+declare
+  key_cols text[] := TG_ARGV;   -- row key columns, passed when the trigger is attached
+  v_actor  text;
+  v_kind   text;
+  n        bigint;
+begin
+  v_actor := coalesce(nullif(current_setting('backtrack.actor', true), ''), session_user);
+  v_kind  := coalesce(nullif(current_setting('backtrack.actor_kind', true), ''), 'human');
+  if v_kind not in ('human', 'app', 'agent', 'backtrack') then
+    v_kind := 'human';
+  end if;
+  if backtrack.is_agent(session_user) then
+    v_kind := 'agent';
+  end if;
+
+  -- Rows go in key order so ids are deterministic; undo orders re-inserts by foreign keys.
+  execute format(
+    'insert into backtrack.changes'
+    ' (txid, actor, actor_kind, session_id, schema_name, table_name, op, pk, old_row, via)'
+    ' select txid_current(), $1, $2, $3, $4, $5, %L, k.pk, r.j, %L'
+    '   from (select to_jsonb(t) as j from %I.%I t) r'
+    '  cross join lateral (select jsonb_object_agg(c, r.j -> c) as pk,'
+    '                             jsonb_agg(r.j -> c order by o) as ord'
+    '                        from unnest($6::text[]) with ordinality u(c, o)) k'
+    '  order by k.ord',
+    'DELETE', 'TRUNCATE', TG_TABLE_SCHEMA, TG_TABLE_NAME)
+  using v_actor, v_kind, nullif(current_setting('backtrack.session', true), ''),
+        TG_TABLE_SCHEMA, TG_TABLE_NAME, key_cols;
+  get diagnostics n = row_count;
+
+  if n > 0 then
+    perform pg_notify('backtrack_changes', txid_current()::text);
+  end if;
+  raise notice 'Agent Backtrack: TRUNCATE of %.% recorded % row(s); it can be undone.',
+    TG_TABLE_SCHEMA, TG_TABLE_NAME, n;
+  return null;
+end $$;
 
 -- Attach the capture trigger (and, once 003 is installed, the guardrail triggers).
 create or replace function backtrack.track_table(target regclass) returns void
@@ -117,6 +206,8 @@ declare
   v_qual   text;
   v_seq    text;
 begin
+  -- Marks the DDL below as Backtrack's own, so the DDL log (sql/005) skips it.
+  perform set_config('backtrack.internal', 'on', true);
   select n.nspname, c.relname, c.relkind into v_schema, v_table, v_kind
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where c.oid = target;
@@ -127,11 +218,11 @@ begin
     raise exception 'Agent Backtrack: %.% is not an ordinary table', v_schema, v_table
       using errcode = 'feature_not_supported';
   end if;
-  v_pk := backtrack.pk_columns(target);
+  v_pk := backtrack.key_columns(target);
   if v_pk is null then
-    raise exception 'Agent Backtrack: table %.% has no primary key, so it cannot be tracked', v_schema, v_table
+    raise exception 'Agent Backtrack: table %.% has no primary key or usable unique index, so it cannot be tracked', v_schema, v_table
       using errcode = 'feature_not_supported',
-            hint = 'Add a primary key; undo needs a stable row identity.';
+            hint = 'Add a primary key, or a UNIQUE index on NOT NULL columns; undo needs a stable row identity.';
   end if;
 
   v_qual := format('%I.%I', v_schema, v_table);
@@ -145,6 +236,11 @@ begin
   execute format(
     'create trigger backtrack_capture after insert or update or delete on %s '
     'for each row execute function backtrack.capture(%s)', v_qual, v_args);
+  -- Named to sort after backtrack_guard_truncate, which must reject agents first.
+  execute format('drop trigger if exists backtrack_truncate_capture on %s', v_qual);
+  execute format(
+    'create trigger backtrack_truncate_capture before truncate on %s '
+    'for each statement execute function backtrack.capture_truncate(%s)', v_qual, v_args);
 
   if to_regprocedure('backtrack.attach_guards(regclass)') is not null then
     execute 'select backtrack.attach_guards($1)' using target;
@@ -166,9 +262,13 @@ begin
     end loop;
   end if;
 
-  insert into backtrack.tracked_tables (schema_name, table_name, pk_cols)
-  values (v_schema, v_table, v_pk)
-  on conflict (schema_name, table_name) do update set pk_cols = excluded.pk_cols;
+  insert into backtrack.tracked_tables (schema_name, table_name, pk_cols, key_index)
+  select v_schema, v_table, v_pk,
+         case when i.indisprimary then null else (select relname::text from pg_class where oid = i.indexrelid) end
+    from pg_index i where i.indexrelid = backtrack.key_index(target)
+  on conflict (schema_name, table_name)
+  do update set pk_cols = excluded.pk_cols, key_index = excluded.key_index;
+  perform set_config('backtrack.internal', '', true);
 end $$;
 
 create or replace function backtrack.untrack_table(target regclass) returns void
@@ -181,19 +281,22 @@ declare
   v_qual   text;
   v_trg    text;
 begin
+  perform set_config('backtrack.internal', 'on', true);
   select n.nspname, c.relname into v_schema, v_table
     from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = target;
   v_qual := format('%I.%I', v_schema, v_table);
-  foreach v_trg in array array['backtrack_capture', 'backtrack_guard_truncate',
+  foreach v_trg in array array['backtrack_capture', 'backtrack_truncate_capture',
+                               'backtrack_guard_truncate',
                                'backtrack_guard_update_limit', 'backtrack_guard_delete_limit']
   loop
     execute format('drop trigger if exists %I on %s', v_trg, v_qual);
   end loop;
   delete from backtrack.tracked_tables where schema_name = v_schema and table_name = v_table;
+  perform set_config('backtrack.internal', '', true);
 end $$;
 
--- Track every ordinary table with a primary key in a schema. Returns the skipped tables
--- (no primary key) so callers can show them; they are never silently left untracked.
+-- Track every ordinary table with a row key (primary key or usable unique index) in a schema.
+-- Returns the skipped tables so callers can show them; they are never silently left untracked.
 create or replace function backtrack.track_schema(p_schema text) returns text[]
 language plpgsql
 set search_path = pg_catalog, backtrack
@@ -210,14 +313,32 @@ begin
      where n.nspname = p_schema and c.relkind = 'r'
      order by c.relname
   loop
-    if backtrack.pk_columns(r.oid) is null then
+    if backtrack.key_columns(r.oid) is null then
       skipped := skipped || format('%I.%I', p_schema, r.relname);
-      raise warning 'Agent Backtrack: skipping %.% (no primary key)', p_schema, r.relname;
+      raise warning 'Agent Backtrack: skipping %.% (no primary key or usable unique index)', p_schema, r.relname;
     else
       perform backtrack.track_table(r.oid);
     end if;
   end loop;
   return skipped;
+end $$;
+
+-- Tables tracked by an earlier version get the TRUNCATE capture trigger now.
+do $$
+declare
+  r record;
+begin
+  for r in select to_regclass(format('%I.%I', schema_name, table_name)) as oid, pk_cols
+             from backtrack.tracked_tables
+  loop
+    if r.oid is not null then
+      execute format('drop trigger if exists backtrack_truncate_capture on %s', r.oid);
+      execute format(
+        'create trigger backtrack_truncate_capture before truncate on %s '
+        'for each statement execute function backtrack.capture_truncate(%s)',
+        r.oid, (select string_agg(quote_literal(c), ', ') from unnest(r.pk_cols) c));
+    end if;
+  end loop;
 end $$;
 
 -- Only the owner (the installing admin) may call these. Trigger firing does not need EXECUTE.

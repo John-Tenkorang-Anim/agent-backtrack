@@ -115,12 +115,17 @@ def test_admin_is_not_limited(base: TestDB) -> None:
         c.execute("drop table order_items")
 
 
-def test_truncate_by_non_agent_warns(base: TestDB) -> None:
-    warnings: list[str] = []
+def test_truncate_by_non_agent_is_allowed_and_recorded(base: TestDB) -> None:
+    notices: list[str] = []
     with base.admin() as c:
-        c.add_notice_handler(lambda d: warnings.append(d.message_primary or ""))
+        before = c.execute("select count(*) from order_items").fetchone()[0]  # type: ignore[index]
+        c.add_notice_handler(lambda d: notices.append(d.message_primary or ""))
         c.execute("truncate order_items")
-    assert any("cannot be undone" in w for w in warnings)
+        recorded = c.execute(
+            "select count(*) from backtrack.changes where via = 'TRUNCATE'"
+        ).fetchone()[0]  # type: ignore[index]
+    assert recorded == before
+    assert any("can be undone" in n for n in notices)
 
 
 def test_per_role_policy(base: TestDB) -> None:
@@ -261,6 +266,7 @@ def test_install_reattaches_guards(db: TestDB) -> None:
         }
     assert names == {
         "backtrack_capture",
+        "backtrack_truncate_capture",
         "backtrack_guard_truncate",
         "backtrack_guard_update_limit",
         "backtrack_guard_delete_limit",

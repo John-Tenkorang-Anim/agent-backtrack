@@ -26,7 +26,13 @@ function TxRow({ tx, isNew }: { tx: Transaction; isNew: boolean }) {
         {tx.session_id ?? <span className="text-neutral-300">—</span>}
       </td>
       <td className={`${TD} whitespace-nowrap`}>
-        <OpCountsText {...tx.counts} />
+        {tx.change_count > 0 && <OpCountsText {...tx.counts} />}
+        {tx.ddl_count > 0 && (
+          <span className="text-xs text-neutral-500">
+            {tx.change_count > 0 && " · "}
+            {tx.ddl_count} schema change{tx.ddl_count === 1 ? "" : "s"}
+          </span>
+        )}
       </td>
       <td className={`${TD} max-w-40 truncate text-neutral-600`} title={tx.tables.join(", ")}>
         {tx.tables.map((t) => t.replace(/^public\./, "")).join(", ")}

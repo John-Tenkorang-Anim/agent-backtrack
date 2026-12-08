@@ -163,11 +163,12 @@ def seed(dsn: str | None = None, reader_dsn: str | None = None) -> None:
     with connect_admin(dsn, autocommit=True) as conn:
         inst.install(conn, reader_dsn=reader_dsn)
         conn.execute(DDL)
+        ensure_roles(conn)
+        # After the setup DDL and grants, so the demo's timeline starts empty.
         conn.execute(
-            "truncate backtrack.changes, backtrack.undos, backtrack.blocked_attempts"
+            "truncate backtrack.changes, backtrack.undos, backtrack.blocked_attempts, backtrack.ddl_log"
             " restart identity"
         )
-        ensure_roles(conn)
 
         surnames = sorted({a + b for a in SYL1 for b in SYL2})
         rng.shuffle(surnames)
@@ -239,7 +240,6 @@ def seed(dsn: str | None = None, reader_dsn: str | None = None) -> None:
             )
         conn.execute("select setval(pg_get_serial_sequence('orders', 'id'), max(id)) from orders")
         skipped = inst.track_schema(conn, "public")
-        conn.execute("grant select, insert, update, delete on all tables in schema public to alice")
         n_items = conn.execute("select count(*) from order_items").fetchone()[0]  # type: ignore[index]
     print(
         f"Seeded {N_CUSTOMERS} customers, {N_PRODUCTS} products, {N_ORDERS} orders,"

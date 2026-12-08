@@ -67,10 +67,9 @@ begin
         using errcode = 'insufficient_privilege',
               detail = format('TRUNCATE on %I.%I', TG_TABLE_SCHEMA, TG_TABLE_NAME);
     end if;
-  else
-    raise warning 'Agent Backtrack: TRUNCATE on %.% by "%" is not captured and cannot be undone.',
-      TG_TABLE_SCHEMA, TG_TABLE_NAME, session_user;
   end if;
+  -- Allowed truncates are recorded row by row by backtrack_truncate_capture (sql/002), which
+  -- fires after this trigger, so they can be undone.
   return null;
 end $$;
 

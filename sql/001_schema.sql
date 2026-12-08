@@ -33,6 +33,14 @@ create index if not exists changes_old_pk_idx     on backtrack.changes (schema_n
 create index if not exists changes_changed_at_idx on backtrack.changes (changed_at);
 create index if not exists changes_actor_idx      on backtrack.changes (actor, changed_at);
 
+-- Added after v0 (ALTER ... IF NOT EXISTS keeps re-installs idempotent):
+-- `via` marks rows captured from a statement rather than a row trigger. TRUNCATE fires no row
+-- triggers, so backtrack.capture_truncate() records every row as a DELETE with via = 'TRUNCATE'.
+alter table backtrack.changes add column if not exists via text
+  constraint changes_via_check check (via in ('TRUNCATE'));
+-- Retention (backtrack prune) cuts by transaction start, so whole transactions go together.
+create index if not exists changes_tx_started_idx on backtrack.changes (tx_started_at);
+
 create table if not exists backtrack.tracked_tables (
   schema_name text not null,
   table_name  text not null,
@@ -40,6 +48,9 @@ create table if not exists backtrack.tracked_tables (
   tracked_at  timestamptz not null default now(),
   primary key (schema_name, table_name)
 );
+-- pk_cols holds the row key: the primary key, or (for a table without one) the columns of the
+-- unique index named here. Null key_index means the primary key.
+alter table backtrack.tracked_tables add column if not exists key_index text;
 
 create table if not exists backtrack.undos (
   id          uuid primary key,
@@ -71,6 +82,28 @@ create table if not exists backtrack.blocked_attempts (
   statement  text
 );
 create index if not exists blocked_attempts_session_idx on backtrack.blocked_attempts (session_id);
+
+-- Schema changes (DDL), recorded by the event triggers in sql/005_ddl_log.sql. Recorded only:
+-- undo never reverses DDL. ids come from the changes sequence so DDL and row changes share one
+-- order (the timeline pages through both with a single cursor).
+create table if not exists backtrack.ddl_log (
+  id              bigint      primary key default nextval('backtrack.changes_id_seq'),
+  txid            bigint      not null default txid_current(),
+  tx_started_at   timestamptz not null default transaction_timestamp(),
+  at              timestamptz not null default clock_timestamp(),
+  db_role         text        not null default session_user,
+  actor           text        not null,
+  actor_kind      text        not null check (actor_kind in ('human','app','agent','backtrack')),
+  session_id      text,
+  command_tag     text        not null,   -- e.g. ALTER TABLE, DROP TABLE, CREATE INDEX
+  object_type     text,
+  schema_name     text,
+  object_identity text,
+  statement       text                    -- the client's query text, truncated; null for
+                                          -- commands that can carry credentials
+);
+create index if not exists ddl_log_txid_idx on backtrack.ddl_log (txid);
+create index if not exists ddl_log_session_idx on backtrack.ddl_log (session_id);
 
 -- Nobody but the owner (the installing admin) may touch the history directly.
 revoke all on schema backtrack from public;

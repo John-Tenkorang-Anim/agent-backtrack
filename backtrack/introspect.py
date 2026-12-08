@@ -1,4 +1,4 @@
-"""Catalog introspection: primary keys, generated/identity columns, foreign keys."""
+"""Catalog introspection: row keys, generated/identity columns, foreign keys."""
 
 from __future__ import annotations
 
@@ -23,10 +23,13 @@ class Column:
 class TableInfo:
     schema: str
     name: str
+    # The row key: primary key columns, or those of the unique index in key_index (see
+    # backtrack.key_index in sql/002). Empty when the table has no usable key.
     pk_cols: tuple[str, ...]
     columns: tuple[Column, ...]
     tracked: bool = False
     foreign_keys: tuple[dict[str, Any], ...] = field(default_factory=tuple)
+    key_index: str | None = None  # None: the primary key (or no key at all)
 
     @property
     def generated_cols(self) -> frozenset[str]:
@@ -46,7 +49,9 @@ select n.nspname as schema, c.relname as table, a.attname as name,
        format_type(a.atttypid, a.atttypmod) as type,
        a.attgenerated <> '' as generated, a.attidentity::text as identity,
        not a.attnotnull as nullable,
-       coalesce(backtrack.pk_columns(c.oid), '{}') as pk_cols,
+       coalesce(backtrack.key_columns(c.oid), '{}') as pk_cols,
+       (select ic.relname::text from pg_index i join pg_class ic on ic.oid = i.indexrelid
+         where i.indexrelid = backtrack.key_index(c.oid) and not i.indisprimary) as key_index,
        exists (select 1 from backtrack.tracked_tables t
                 where t.schema_name = n.nspname and t.table_name = c.relname) as tracked
   from pg_class c
@@ -100,6 +105,7 @@ def list_tables(
                 ),
                 tracked=cols[0]["tracked"],
                 foreign_keys=tuple(fks.get((s, t), [])),
+                key_index=cols[0]["key_index"],
             )
         )
     return out
@@ -111,5 +117,5 @@ def get_table(conn: psycopg.Connection[Any], schema: str, table: str) -> TableIn
 
 
 def untracked_without_pk(conn: psycopg.Connection[Any]) -> list[str]:
-    """Tables with no primary key (they can't be tracked; shown as 'skipped')."""
+    """Tables with no row key (they can't be tracked; shown as 'skipped')."""
     return [f"{t.schema}.{t.name}" for t in list_tables(conn) if not t.pk_cols]
