@@ -9,8 +9,12 @@ AI agent), in which session, and what the row looked like before and after. When
 wrong, you can see exactly what it did and undo just that session, row by row. Later human edits
 are never silently overwritten, and every undo can itself be undone.
 
-![The demo: a buggy agent's transactions flagged red, the undo preview with one conflict (a
-human's later edit), the row's story, and the undo history](docs/demo.gif)
+**[Watch the 75-second demo video](docs/agent-backtrack-demo.mp4)**: a buggy agent's cleanup
+run, its flags and blocked `DROP TABLE`, a plain-English answer from Ask, a session undo that
+keeps a human's later edit, and undoing the undo.
+
+[![The demo: a buggy agent's transactions flagged red, the undo preview with one conflict (a
+human's later edit), the row's story, and the undo history](docs/demo.gif)](docs/agent-backtrack-demo.mp4)
 
 ## The problem
 
